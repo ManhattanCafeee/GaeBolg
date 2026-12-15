@@ -1,0 +1,49 @@
+name: Frontend
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend.yml'
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'frontend/**'
+      - '.github/workflows/frontend.yml'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install
+        working-directory: frontend
+
+      - name: Lint & format
+        run: pnpm check
+        working-directory: frontend
+
+      - name: Type-check
+        run: pnpm type-check
+        working-directory: frontend
+
+      - name: Build (SPA)
+        run: pnpm --filter admin build
+        working-directory: frontend

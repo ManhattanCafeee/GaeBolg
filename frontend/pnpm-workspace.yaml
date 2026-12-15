@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+  - packages/*
+  - packages/nuxt-modules/*
+  - '!packages/nuxt-modules/unocss'
+  - '!packages/nuxt-modules/shadcn-unocss'
+allowBuilds:
+  '@parcel/watcher': true
+  '@varlet/nuxt': true
+  esbuild: true
+  unrs-resolver: true
+  vue-demi: true

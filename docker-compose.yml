@@ -1,0 +1,42 @@
+# Local development infrastructure: MySQL + Redis
+# Usage:
+#   docker compose up -d
+#   cp backend/conf.example.toml backend/conf.toml   # fill in jwt and other fields as needed
+#   cd backend && go run main.go -rstdb               # create DB + migrate + seed
+#
+# Accounts/ports are aligned with backend/conf.example.toml; if local ports 3306/6379 are taken,
+# change the port mappings here and update db.port / redis.port in conf.toml accordingly.
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: web-repo-feat-manhattan-cafeee-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: changeme
+      MYSQL_DATABASE: web_repo_feat_manhattan_cafeee
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-pchangeme"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: web-repo-feat-manhattan-cafeee-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mysql-data:
+  redis-data:

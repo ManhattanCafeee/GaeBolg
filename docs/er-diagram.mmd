@@ -1,0 +1,104 @@
+erDiagram
+    %% ==============================
+    %% System Management
+    %% ==============================
+    SYS_USER {
+        uint id PK "ID"
+        varchar username "Username; UK"
+        varchar password "Password (bcrypt)"
+        varchar name "Display name"
+        varchar phone "Contact phone"
+        varchar status "Status: normal/disabled"
+        varchar user_type "Type: admin/staff/supplier"
+        bigint supplier_id "Supplier ID (reserved column)"
+        bigint store_id "Default store ID"
+        bigint last_login "Last login time"
+        varchar last_ip "Last login IP"
+        varchar wx_openid "WeChat OpenID; UK"
+        varchar avatar_url "Avatar URL"
+        varchar wx_nickname "WeChat nickname"
+    }
+
+    STORE {
+        uint id PK "ID"
+        varchar name "Name"
+        varchar code "Code; UK"
+        varchar address "Address"
+        varchar phone "Phone"
+        varchar status "Status: normal/disabled"
+    }
+
+    USER_STORE {
+        bigint user_id PK, FK "User ID"
+        bigint store_id PK, FK "Store ID"
+    }
+
+    ROLE {
+        uint id PK "ID"
+        varchar name "Name"
+        varchar slug "Slug; UK"
+        varchar description "Description"
+        tinyint is_system "System role"
+    }
+
+    PERMISSION {
+        uint id PK "ID"
+        varchar name "Name"
+        varchar slug "Slug; UK"
+        varchar group "Group"
+        varchar description "Description"
+    }
+
+    MODEL_HAS_ROLES {
+        bigint role_id PK, FK "Role ID"
+        varchar model_type "Model type"
+        bigint model_id "Model ID"
+    }
+
+    REFRESH_TOKEN_RECORD {
+        uint id PK "ID"
+        bigint user_id FK "User ID"
+        varchar token_hash "Token hash"
+        tinyint revoked "Revoked"
+    }
+
+    IP_BAN {
+        uint id PK "ID"
+        varchar ip "IP"
+        varchar reason "Reason"
+        bigint expires_at "Expiry time"
+        bigint operator_id FK "Operator"
+    }
+
+    MEDIA {
+        uint id PK "ID"
+        varchar key "Storage key; UK"
+        varchar url "URL"
+        varchar module "Module"
+        bigint size "Size"
+    }
+
+    SYSTEM_CONFIG {
+        uint id PK "ID"
+        varchar config_key "Config key; UK"
+        varchar config_value "Config value"
+        varchar note "Remark"
+    }
+
+    RATE {
+        uint id PK "ID"
+        varchar base_code "Base currency code"
+        varchar code "Target currency code"
+        decimal rate "Exchange rate (12,6)"
+    }
+
+    %% ==============================
+    %% Relationships
+    %% ==============================
+    SYS_USER ||--o{ USER_STORE : "Multi-store binding"
+    STORE ||--o{ USER_STORE : "Belongs to"
+    SYS_USER ||--o{ MODEL_HAS_ROLES : "Role assignment"
+    ROLE ||--o{ MODEL_HAS_ROLES : "Assigned"
+    ROLE ||--o{ PERMISSION : "Permissions (role_permissions)"
+    SYS_USER ||--o{ REFRESH_TOKEN_RECORD : "Token records"
+    SYS_USER ||--o{ IP_BAN : "Ban operations"

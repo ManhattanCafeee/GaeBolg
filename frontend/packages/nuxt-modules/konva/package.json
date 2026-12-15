@@ -1,0 +1,15 @@
+{
+  "name": "@ws-hmeqo/konva",
+  "version": "0.1.0",
+  "exports": {
+    ".": "./module.ts",
+    "./lib/*": "./lib/*.ts",
+    "./types": "./types/index.d.ts",
+    "./types/*": "./types/*.d.ts"
+  },
+  "dependencies": {
+    "konva": "^10.2.5",
+    "uuid": "^13.0.0",
+    "vue-konva": "^3.4.0"
+  }
+}

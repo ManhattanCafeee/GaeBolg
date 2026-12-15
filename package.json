@@ -1,0 +1,17 @@
+{
+  "name": "web-repo-feat-manhattan-cafeee",
+  "version": "1.0.0",
+  "description": "Multi-platform full-stack template monorepo: Go backend + Nuxt 4 admin dashboard + uni-app mobile client. Three independent build units in backend/ frontend/ uniapp/.",
+  "license": "MIT",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^11.8.0",
+      "onFail": "download"
+    }
+  },
+  "type": "module",
+  "devDependencies": {
+    "backlog": "^1.4.56"
+  }
+}

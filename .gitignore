@@ -1,0 +1,92 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+.DS_Store
+dist
+*.local
+
+# Editor directories and files
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+manifest.json
+pages.json
+# File created using '.gitignore Generator' for Visual Studio Code: https://bit.ly/vscode-gig
+# Created by https://www.toptal.com/developers/gitignore/api/visualstudiocode,linux
+# Edit at https://www.toptal.com/developers/gitignore?templates=visualstudiocode,linux
+
+### Linux ###
+*~
+
+# temporary files which can be created if a process still has a handle open of a deleted file
+.fuse_hidden*
+
+# KDE directory preferences
+.directory
+
+# Linux trash folder which might appear on any partition or disk
+.Trash-*
+
+# .nfs files are created when an open file is removed but is still being accessed
+.nfs*
+
+### VisualStudioCode ###
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+!.vscode/*.code-snippets
+
+# Local History for Visual Studio Code
+.history/
+
+# Built Visual Studio Code Extensions
+*.vsix
+
+### VisualStudioCode Patch ###
+# Ignore all local history of files
+.history
+.ionide
+
+# End of https://www.toptal.com/developers/gitignore/api/visualstudiocode,linux
+
+# Custom rules (everything added below won't be overriden by 'Generate .gitignore File' if you use 'Update' option)
+
+.idea
+.fleet
+/opencode.json
+/assets/local
+repomix-output*
+
+# Database dumps
+backend/web_repo_feat_manhattan_cafeee.sql
+backend/web_repo_feat_manhattan_cafeee_migrated.sql
+backend/web_repo_feat_manhattan_cafeee_8.4.26.sql
+backend/migrate_sql.py
+backend/sqls/
+
+# Config
+backend/conf.toml
+
+# Templated plan (local working document, not committed)
+/TEMPLATE-PLAN.md
+
+# WeChat Pay certificates (private keys not committed)
+backend/assets/wechat/*.pem
+
+# AI-agent orchestrator state (backlog CLI)
+.backlog/
+
+frontend/alova_tmp_*

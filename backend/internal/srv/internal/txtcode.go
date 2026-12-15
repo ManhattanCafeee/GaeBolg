@@ -1,0 +1,42 @@
+// Package internal
+package internal
+
+// common
+const (
+	Unknown            = "err.unknown"
+	RecordNotFound     = "err.record.not.found"
+	CreateFailed       = "err.data.create"
+	UpdateFailed       = "err.data.update"
+	RemoveFailed       = "err.data.remove"
+	SignInFailed       = "err.sign.in.failed"
+	SignUpFailed       = "err.sign.up.failed"
+	OperationFailed    = "err.operation.failed"
+	InvalidImgSuffixes = "err.invalid.suffixes.img"
+	InvalidVidSuffixes = "err.invalid.suffixes.vid"
+	InvalidData        = "err.invalid.data"
+	NotImplement       = "err.not.implement"
+	Unauthorized       = "err.unauthorized"
+	Forbidden          = "err.forbidden"
+	OSSFailed          = "err.oss.failed"
+	MediaTooLarge      = "err.media.too.large"
+)
+
+// store
+const (
+	StoreCodeExists = "err.store.code.exists"
+)
+
+// custom
+const (
+	SysUserExists      = "err.sys_user.not.exists"
+	AddressLimit       = "err.address.limit"
+	ViolationOperation = "err.violation.operation"
+	WithdrawalFailed   = "err.withdrawal"
+	CodeUncorrect      = "err.verfication.code"
+	TokenExpired       = "err.token.expired"        // Access Token has expired, call /refresh
+	TokenRefreshFailed = "err.token.refresh.failed" // Refresh Token is invalid or has expired, sign in again
+	TokenRefreshLocked = "err.token.refresh.locked" // Too many refresh requests, please try again later
+	LoginIPBlocked     = "err.login.ip.blocked"     // IP is banned
+	LoginThrottled     = "err.login.throttled"      // Too many sign-in attempts
+	IpBanExists        = "err.ipban.exists"         // This IP is already banned
+)

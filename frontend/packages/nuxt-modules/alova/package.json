@@ -1,0 +1,22 @@
+{
+  "name": "@ws-hmeqo/alova",
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./module.ts",
+    "./lib": "./lib/index.ts",
+    "./util/*": "./lib/util/*.ts",
+    "./plugin": "./lib/plugin/index.ts",
+    "./plugin/*": "./lib/plugin/*.ts",
+    "./adapter/*": "./lib/adapter/*.ts",
+    "./types": "./types/index.d.ts",
+    "./types/*": "./types/*.d.ts"
+  },
+  "dependencies": {
+    "@alova/wormhole": "^1.5.0",
+    "@ws-hmeqo/util": "workspace:^",
+    "alova": "^3.5.1",
+    "openapi-types": "^12.1.3",
+    "uuid": "^13.0.0"
+  }
+}

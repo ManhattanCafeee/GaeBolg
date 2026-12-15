@@ -1,0 +1,8 @@
+{
+  "name": "@ws-hmeqo/page-history",
+  "version": "0.1.0",
+  "exports": {
+    ".": "./module.ts"
+  },
+  "dependencies": {}
+}

@@ -1,0 +1,25 @@
+{
+  "name": "web-repo-feat-manhattan-cafeee",
+  "private": true,
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write . --config packages/nuxt-modules/.prettierrc.json",
+    "format:check": "prettier --check . --config packages/nuxt-modules/.prettierrc.json",
+    "check": "run-p lint format:check",
+    "type-check": "pnpm --filter admin run type-check",
+    "gen:api": "alova gen -f"
+  },
+  "devDependencies": {
+    "@alova/wormhole": "^1.5.0",
+    "@lingxiteam/env": "^1.0.2",
+    "@nuxt/fonts": "^0.14.0",
+    "@types/node": "^26.1.0",
+    "@ws-hmeqo/alova": "workspace:^",
+    "eslint": "^9.39.4",
+    "npm-run-all": "^4.1.5",
+    "prettier": "^3.8.3",
+    "rimraf": "^6.1.2",
+    "typescript": "^5.9.3"
+  }
+}

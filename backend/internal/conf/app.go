@@ -1,0 +1,313 @@
+package conf
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/log"
+	"github.com/natefinch/lumberjack"
+	"github.com/natholdallas/natools4go/fext"
+	"github.com/natholdallas/natools4go/spew"
+	"github.com/natholdallas/natools4go/strs"
+	"github.com/natholdallas/natools4go/vipers"
+	"gorm.io/gorm/logger"
+)
+
+type AppConf struct {
+	Name  string
+	Port  string
+	Debug bool
+	Nginx bool
+
+	// jwt
+	JwtUser string `validate:"required"`
+	//JwtTechnician string `validate:"required"`
+	JwtRoot string `validate:"required"`
+
+	// cors
+	CorsDev []string
+	CorsPrd []string
+
+	// proxy (obtain the real client IP behind a reverse proxy)
+	ProxyHeader  string
+	ProxyTrust   bool
+	ProxyProxies []string
+
+	// log
+	LogLevelFiber log.Level
+	LogLevelGorm  logger.LogLevel
+
+	// smtp
+	SMTPHost     string `validate:"required"`
+	SMTPPort     int    `validate:"required"`
+	SMTPFrom     string `validate:"required"`
+	SMTPPassword string `validate:"required"`
+	SMTPAddr     string
+
+	// database
+	DBName     string `validate:"required"`
+	DBQuery    string `validate:"required"`
+	DBPort     string `validate:"required"`
+	DBHost     string `validate:"required"`
+	DBUsername string `validate:"required"`
+	DBPassword string
+
+	// redis
+	RedisHost     string
+	RedisPort     string
+	RedisIndex    int
+	RedisPassword string
+
+	// resources
+	RWeb string `validate:"required"`
+	RLog string `validate:"required"`
+	//RCache string `validate:"required"`
+	RMedia string `validate:"required"`
+
+	// wechat
+	WxSite            string `validate:"required"`
+	WxSandbox         bool   // sandbox mode (only for payment API, true=sandbox, false=production)
+	WxWebhook         string `validate:"required"`
+	WxAppID           string `validate:"required"`
+	WxSecret          string `validate:"required"`
+	WxMch             string `validate:"required"`
+	WxCert            string `validate:"required"`
+	WxV3Sercret       string `validate:"required"`
+	WxV2Sercret       string `validate:"required"`
+	WxPubKey          string `validate:"required"`
+	WxPayAPIURL       string // WeChat Pay API base URL (payment only; sandbox path added automatically)
+	WxAPIClientKeyPem string `validate:"required"`
+	WxPubKeyPem       string `validate:"required"`
+
+	// rate
+	RateSite       string `validate:"required"`
+	RateCurrencies []string
+
+	// oss (Aliyun OSS presigned direct upload, server-side signing with sub-user AK; when enabled=false upload endpoints return err.not.implement)
+	OSSEnabled   bool
+	OSSEndpoint  string
+	OSSBucket    string
+	OSSAKID      string
+	OSSAKSecret  string
+	OSSURLExpire int
+	OSSPrefix    string
+	OSSMaxSize   int
+
+	// token (Refresh Token config)
+	TokenAccessExpire      int `validate:"required"`
+	TokenRefreshExpire     int `validate:"required"`
+	TokenRefreshBytes      int `validate:"required"`
+	TokenDeviceBind        bool
+	TokenMaxDevicesPerUser int
+	TokenRefreshLockTTL    int
+
+	// crypto (password encryption)
+	CryptoPasswordRSAPrivateKey string
+
+	// login rate limit
+	LoginRateLimitEnabled     bool
+	LoginRateLimitMaxAttempts int
+	LoginRateLimitWindowSec   int
+	LoginRateLimitBlockSec    int
+
+	// payment
+	PaymentRetryMaxConcurrency           int
+	PaymentBackgroundQueryMaxConcurrency int
+}
+
+func (a *AppConf) DebugMiddleware(c fiber.Ctx) error {
+	if a.Debug {
+		return c.Next()
+	}
+	return &fext.Fail{Status: fiber.StatusForbidden}
+}
+
+func (a *AppConf) NginxMiddleware(c fiber.Ctx) bool {
+	return a.Nginx
+}
+
+func (a *AppConf) AllowOriginsFunc(origin string) bool {
+	if a.Debug {
+		return strs.AnyPrefix(origin, a.CorsDev...)
+	} else {
+		return strs.AnyPrefix(origin, a.CorsPrd...)
+	}
+}
+
+func (a *AppConf) MkdirAll() {
+	os.MkdirAll(a.RMedia, 0o777)
+	os.MkdirAll(a.RLog, 0o777)
+}
+
+// GetWxPayAPIURL returns the WeChat Pay API base URL, automatically handling the sandbox path; for payment-related API calls only
+func (a *AppConf) GetWxPayAPIURL() string {
+	if a.WxSandbox {
+		return a.WxSite + "/xdc/apiv2sandbox"
+	}
+	return a.WxSite
+}
+
+func (a *AppConf) LogWriter() io.Writer {
+	return io.MultiWriter(os.Stdout, &lumberjack.Logger{
+		Filename:   a.RLog + "/app.log",
+		MaxSize:    10,
+		MaxBackups: 7,
+		MaxAge:     28,
+		Compress:   true,
+	})
+}
+
+func LoadApp() {
+	vipers.Config(Flag.ConfName, Flag.ConfPath)
+	App.Name = vipers.Get("app.name", "app")
+	App.Port = vipers.Get("app.port", "8080")
+	App.Debug = vipers.Get("app.debug", false)
+	App.Nginx = vipers.Get("app.nginx", false)
+	App.JwtUser = vipers.String("jwt.user")
+	//App.JwtTechnician = vipers.String("jwt.technician")
+	App.JwtRoot = vipers.String("jwt.root")
+	App.CorsDev = vipers.StringSlice("cors.dev")
+	App.CorsPrd = vipers.StringSlice("cors.prd")
+	// real client IP from the reverse proxy (nginx etc.); only trust the header when the direct peer is in proxies
+	App.ProxyHeader = vipers.Get("proxy.header", "X-Real-IP")
+	App.ProxyTrust = vipers.Get("proxy.trust", true)
+	App.ProxyProxies = vipers.StringSlice("proxy.proxies")
+	if len(App.ProxyProxies) == 0 {
+		App.ProxyProxies = []string{"127.0.0.1", "::1"}
+	}
+	App.LogLevelGorm = logger.LogLevel(vipers.Get("log.gorm", int(logger.Info)))
+	App.LogLevelFiber = log.Level(vipers.Get("log.fiber", int(log.LevelDebug)))
+	App.SMTPHost = vipers.String("smtp.host")
+	App.SMTPPort = vipers.Int("smtp.port")
+	App.SMTPFrom = vipers.String("smtp.from")
+	App.SMTPPassword = vipers.String("smtp.password")
+	App.SMTPAddr = fmt.Sprintf("%s:%d", App.SMTPHost, App.SMTPPort)
+	App.DBName = vipers.String("db.name")
+	App.DBPort = vipers.String("db.port")
+	App.DBQuery = vipers.String("db.query")
+	App.DBHost = vipers.String("db.host")
+	App.DBUsername = vipers.String("db.username")
+	App.DBPassword = vipers.String("db.password")
+	App.RedisHost = vipers.Get("redis.host", "localhost")
+	App.RedisPort = vipers.Get("redis.port", "6379")
+	App.RedisIndex = vipers.Get("redis.index", 0)
+	App.RedisPassword = vipers.Get("redis.password", "")
+	App.RWeb = strs.TrimEnd(vipers.Get("resources.web", "web"), strs.Slash)
+	App.RLog = strs.TrimEnd(vipers.Get("resources.log", "log"), strs.Slash)
+	//App.RCache = strs.TrimEnd(vipers.String("resources.cache"), strs.Slash)
+	App.RMedia = strs.TrimEnd(vipers.Get("resources.media", "media"), strs.Slash)
+	App.WxSite = strs.TrimStart(vipers.String("wechat.site"), strs.Slash)
+	App.WxSandbox = vipers.Get("wechat.sandbox", false)
+	App.WxAppID = vipers.String("wechat.appid")
+	App.WxSecret = vipers.String("wechat.secret")
+	App.WxWebhook = vipers.String("wechat.pay.webhook")
+	App.WxMch = vipers.String("wechat.pay.mch")
+	App.WxCert = vipers.String("wechat.pay.cert")
+	App.WxV2Sercret = vipers.String("wechat.pay.apiv2secret")
+	App.WxV3Sercret = vipers.String("wechat.pay.apiv3secret")
+	App.WxPubKey = vipers.String("wechat.pay.public-key")
+	App.WxPayAPIURL = App.GetWxPayAPIURL()
+	App.WxAPIClientKeyPem = vipers.String("wechat.pem.apiclient")
+	App.WxPubKeyPem = vipers.String("wechat.pem.pub")
+	App.RateSite = strs.TrimEnd(vipers.String("exchangerate.site"), strs.Slash)
+	App.RateCurrencies = vipers.StringSlice("exchangerate.currencies")
+	App.OSSEnabled = vipers.Get("oss.enabled", false)
+	App.OSSEndpoint = vipers.Get("oss.endpoint", "oss-cn-hangzhou.aliyuncs.com")
+	App.OSSBucket = vipers.Get("oss.bucket", "")
+	App.OSSAKID = vipers.Get("oss.access_key_id", "")
+	App.OSSAKSecret = vipers.Get("oss.access_key_secret", "")
+	App.OSSURLExpire = vipers.Get("oss.url_expire", 7200)
+	App.OSSPrefix = strings.Trim(vipers.Get("oss.prefix", "uploads"), "/")
+	App.OSSMaxSize = vipers.Get("oss.max_size", 52428800)
+	App.TokenAccessExpire = vipers.Get("token.access_expire", 3600)          // default 1 hour
+	App.TokenRefreshExpire = vipers.Get("token.refresh_expire", 604800)      // default 7 days
+	App.TokenRefreshBytes = vipers.Get("token.refresh_bytes", 32)            // default 32 bytes
+	App.TokenDeviceBind = vipers.Get("token.device_bind", true)              // enabled by default
+	App.TokenMaxDevicesPerUser = vipers.Get("token.max_devices_per_user", 5) // default 5
+	App.TokenRefreshLockTTL = vipers.Get("token.refresh_lock_ttl", 5)        // default 5 seconds
+
+	// RSA key for password encryption (optional; auto-generated at startup when unset)
+	App.CryptoPasswordRSAPrivateKey = vipers.Get("crypto.password_rsa_private_key", "")
+
+	// login rate limit config
+	App.LoginRateLimitEnabled = vipers.Get("login_rate_limit.enabled", true)
+	App.LoginRateLimitMaxAttempts = vipers.Get("login_rate_limit.max_attempts", 5)
+	App.LoginRateLimitWindowSec = vipers.Get("login_rate_limit.window_seconds", 900)
+	App.LoginRateLimitBlockSec = vipers.Get("login_rate_limit.block_seconds", 1800)
+
+	// ✅ Load payment config
+	App.PaymentRetryMaxConcurrency = vipers.Get("payment.retry_max_concurrency", 10)
+	App.PaymentBackgroundQueryMaxConcurrency = vipers.Get("payment.background_query_max_concurrency", 10)
+
+	App.MkdirAll()
+	vipers.Validate(App)
+	if err := App.checkPlaceholders(); err != nil {
+		log.Fatalf("Config validation failed: %v", err)
+	}
+
+	// init
+	spew.SetPrinter(log.Debugf)
+	log.SetLevel(App.LogLevelFiber)
+	log.SetOutput(App.LogWriter())
+	fext.SetDebugMode(App.Debug)
+	fext.SetErrorFunc(func(err error) { log.Error(err) })
+
+	// xdg support
+	//if dir, err := os.UserCacheDir(); err == nil {
+	//	App.RCache = dir + strs.ToStart(App.RCache, strs.Slash)
+	//}
+}
+
+// checkPlaceholders detects required secret fields that are still conf.example.toml placeholders in production mode (debug=false).
+// Skipped in development mode: after cloning, cp conf.example.toml conf.toml is enough to start locally (with docker-compose).
+func (a *AppConf) checkPlaceholders() error {
+	if a.Debug {
+		return nil
+	}
+	secrets := []struct {
+		field string
+		got   string
+	}{
+		{"jwt.user", a.JwtUser},
+		{"jwt.root", a.JwtRoot},
+		{"smtp.from", a.SMTPFrom},
+		{"smtp.password", a.SMTPPassword},
+		{"db.password", a.DBPassword},
+		{"wechat.appid", a.WxAppID},
+		{"wechat.secret", a.WxSecret},
+		{"wechat.pay.webhook", a.WxWebhook},
+		{"wechat.pay.mch", a.WxMch},
+		{"wechat.pay.cert", a.WxCert},
+		{"wechat.pay.apiv2secret", a.WxV2Sercret},
+		{"wechat.pay.apiv3secret", a.WxV3Sercret},
+		{"wechat.pay.public-key", a.WxPubKey},
+		{"exchangerate.site", a.RateSite},
+	}
+	if a.OSSEnabled {
+		secrets = append(secrets,
+			[]struct {
+				field string
+				got   string
+			}{
+				{"oss.bucket", a.OSSBucket},
+				{"oss.access_key_id", a.OSSAKID},
+				{"oss.access_key_secret", a.OSSAKSecret},
+			}...,
+		)
+	}
+	var bad []string
+	for _, s := range secrets {
+		if s.got == "" || strings.Contains(s.got, "CHANGE_ME") || strings.Contains(s.got, "example.com") ||
+			s.got == "changeme" || s.got == "1900000000" || strings.HasPrefix(s.got, "0123456789abcdef") ||
+			strings.HasPrefix(s.got, "wx0000000000000000") {
+			bad = append(bad, s.field)
+		}
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("The following fields in conf.toml are still example placeholders: %s. Fill in real values (see conf.example.toml)", strings.Join(bad, ", "))
+	}
+	return nil
+}

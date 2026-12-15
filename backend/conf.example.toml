@@ -1,0 +1,136 @@
+# ============================================================
+# Example config (template repo): copy to conf.toml and fill in real values
+#   cp backend/conf.example.toml backend/conf.toml
+# All CHANGE_ME / placeholder values are examples; in production mode (debug=false)
+# placeholders are detected and rejected at startup to prevent example config from going live.
+# ============================================================
+
+[app]
+name = "Web_Repo.Feat_ManhattanCafeee"
+port = "8000"
+debug = true
+
+# nginx = true            # enable when deployed behind a reverse proxy
+audit = false
+
+
+[smtp]
+host = "smtp.example.com"
+port = 587
+from = "CHANGE_ME@example.com"
+password = "CHANGE_ME"
+
+
+[jwt]
+# Generate your own random 32-character hex value for production:
+#   openssl rand -hex 16
+user = "0123456789abcdef0123456789abcdef"
+root = "0123456789abcdef0123456789abcdef"
+
+
+[token]
+access_expire = 3600     # Access Token lifetime (seconds), 1 hour
+refresh_expire = 604800  # Refresh Token lifetime (seconds), 7 days
+refresh_bytes = 32       # RT length (bytes), 32 = 256 bits
+device_bind = true       # enable device binding
+max_devices_per_user = 0 # max devices per user (0 = unlimited)
+refresh_lock_ttl = 5     # refresh lock TTL (seconds)
+
+
+[proxy]
+# Real client IP behind a reverse proxy. nginx needs: proxy_set_header X-Real-IP $remote_addr;
+# The header is trusted only when the direct peer (TCP peer) is in the proxies list, preventing client spoofing.
+# When the header is empty or the direct peer is not in proxies, c.IP() falls back to the TCP peer address.
+header = "X-Real-IP"           # real IP header name
+trust = true                   # enable proxy trust
+proxies = ["127.0.0.1", "::1"] # trusted proxy addresses or CIDRs; add nginx's IP or subnet when it runs elsewhere/in a container
+
+
+[cors]
+dev = [
+  "https://127.0.0.1",
+  "http://127.0.0.1",
+  "https://localhost",
+  "http://localhost",
+]
+prd = []
+
+
+[log]
+gorm = 2  # 1: slient; 2: error; 3: warn; 4: info
+fiber = 1 # 0: trace;  1: debug; 2: info; 3: warn; 4: error; 5: fatal; 6: panic
+
+
+[db]
+# Defaults match the docker-compose.yml at the repo root; keep both in sync when changing port/password
+name = "web_repo_feat_manhattan_cafeee"
+host = "localhost"
+port = "3306"
+query = "charset=utf8mb4&parseTime=True&loc=Local"
+username = "root"
+password = "changeme"
+
+
+[redis]
+host = "localhost"
+port = "6379"
+index = 15
+password = ""
+
+
+[resources]
+web = "web/dist"
+media = "media"
+log = "logs"
+
+
+[wechat]
+site = "https://api.weixin.qq.com"
+sandbox = true                              # sandbox mode switch (true=sandbox, false=production)
+appid = "wx0000000000000000"                # CHANGE_ME: WeChat Mini Program AppID
+secret = "CHANGE_ME"                        # CHANGE_ME: WeChat Mini Program AppSecret
+
+
+[wechat.pay]
+webhook = "https://dev.example.com/webhook" # CHANGE_ME: WeChat callback URL (must be publicly reachable)
+mch = "1900000000"                          # CHANGE_ME: merchant ID
+cert = "CHANGE_ME"                          # CHANGE_ME: certificate serial number
+apiv2secret = "CHANGE_ME"                   # CHANGE_ME: v2 secret key
+apiv3secret = "CHANGE_ME"                   # CHANGE_ME: v3 secret key
+public-key = "CHANGE_ME"                    # CHANGE_ME: public key
+
+
+[wechat.pem]
+# Certificate files are not stored in the repo (backend/assets/wechat/*.pem is gitignored); place them yourself
+pub = "./assets/wechat/pub_key.pem"             # WeChat API public key certificate file
+apiclient = "./assets/wechat/apiclient_key.pem" # WeChat API key certificate file
+
+
+[exchangerate]
+site = "https://v6.exchangerate-api.com/v6/CHANGE_ME/latest" # CHANGE_ME：API Key
+currencies = []
+
+
+[oss]
+enabled = false                      # false = upload unavailable (ticket returns err.not.implement); must be true in production
+endpoint = "oss-cn-shanghai.aliyuncs.com"
+bucket = "CHANGE_ME"                 # CHANGE_ME: bucket name
+region = "cn-shanghai"
+access_key_id = "CHANGE_ME"          # CHANGE_ME: sub-user AK (server-side signing of presigned URLs)
+access_key_secret = "CHANGE_ME"      # CHANGE_ME: sub-user SK
+url_expire = 7200                    # signed URL lifetime (seconds)
+prefix = "uploads"                   # root prefix for objects in the bucket
+max_size = 52428800                  # per-file limit (bytes), verified via HeadObject on confirm
+
+
+[crypto]
+# RSA private key for password encryption (PKCS8 PEM format); if unset, loaded from Redis or auto-generated at startup
+# Generate with: openssl genpkey -algorithm RSA -out rsa_private.pem -pkeyopt rsa_keygen_bits:2048
+password_rsa_private_key = ""
+
+
+[login_rate_limit]
+enabled = true # sign-in rate limiting; must be true in production
+max_attempts = 3
+window_seconds = 100
+block_seconds = 120

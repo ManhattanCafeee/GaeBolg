@@ -1,0 +1,1767 @@
+components:
+  schemas:
+    ConfirmIn:
+      properties:
+        key:
+          maxLength: 500
+          type: string
+        original_name:
+          maxLength: 255
+          type: string
+      required:
+      - key
+      - original_name
+      type: object
+    ConfirmOut:
+      properties:
+        filename:
+          type: string
+        key:
+          type: string
+        preview:
+          type: string
+      required:
+      - filename
+      - key
+      - preview
+      type: object
+    DevSignInReq:
+      properties:
+        username:
+          type: string
+      required:
+      - username
+      type: object
+    Dict-any:
+      additionalProperties: {}
+      type: object
+    Fail:
+      properties:
+        code:
+          description: Application-specific error code
+          type: string
+        message:
+          description: Human-readable error message
+          type: string
+        system:
+          description: Raw system error (only shown in debug mode)
+      type: object
+    IpBanIn:
+      properties:
+        expires_at:
+          type: string
+        ip:
+          type: string
+        reason:
+          maxLength: 255
+          type: string
+      required:
+      - ip
+      type: object
+    IpBanUnbanIn:
+      properties:
+        ip:
+          type: string
+      required:
+      - ip
+      type: object
+    SignInBindReq:
+      properties:
+        code:
+          type: string
+        encrypted:
+          type: boolean
+        password:
+          type: string
+        username:
+          type: string
+      required:
+      - code
+      - password
+      - username
+      type: object
+    SignInReq:
+      properties:
+        encrypted:
+          type: boolean
+        password:
+          maxLength: 500
+          minLength: 4
+          type: string
+        username:
+          maxLength: 20
+          minLength: 4
+          type: string
+      required:
+      - password
+      - username
+      type: object
+    SignInResp:
+      properties:
+        expires_in:
+          type: integer
+        id:
+          type: integer
+        refresh_token:
+          type: string
+        token:
+          type: string
+        token_type:
+          type: string
+      required:
+      - id
+      - token
+      type: object
+    StaffWxSignInReq:
+      properties:
+        code:
+          type: string
+      required:
+      - code
+      type: object
+    TicketIn:
+      properties:
+        filename:
+          maxLength: 255
+          type: string
+        module:
+          enum:
+          - spu
+          - allocation
+          - avatar
+          - media
+          type: string
+        type:
+          enum:
+          - img
+          - vid
+          type: string
+      required:
+      - filename
+      - module
+      - type
+      type: object
+    TicketOut:
+      properties:
+        content_type:
+          type: string
+        expire:
+          type: integer
+        key:
+          type: string
+        url:
+          type: string
+      required:
+      - content_type
+      - expire
+      - key
+      - url
+      type: object
+    UpdateProfileReq:
+      properties:
+        avatar_url:
+          maxLength: 2048
+          type: string
+        nickname:
+          maxLength: 100
+          type: string
+      type: object
+    db.Media:
+      properties:
+        created_at:
+          type: string
+        file_size:
+          type: integer
+        filename:
+          type: string
+        id:
+          type: integer
+        mime_type:
+          type: string
+        module:
+          description: 'Computed response field (populated by handler: segment 2 of
+            object_key; empty when outside the whitelist)'
+          type: string
+        object_key:
+          type: string
+        original_name:
+          type: string
+        preview:
+          description: 'Computed response field (populated by handler: OSS signed
+            URL or legacy /media/ path)'
+          type: string
+        updated_at:
+          type: string
+      type: object
+    db.StoreStatus:
+      enum:
+      - normal
+      - disable
+      - normal
+      - disable
+      - normal
+      - disable
+      type: string
+      x-enum-varnames:
+      - StoreStatusNormal
+      - StoreStatusDisable
+    db.SysUserStatus:
+      enum:
+      - normal
+      - disabled
+      type: string
+      x-enum-varnames:
+      - SysUserStatusNormal
+      - SysUserStatusDisabled
+    db.SystemConfig:
+      properties:
+        config_key:
+          type: string
+        config_value:
+          type: string
+        created_at:
+          type: string
+        id:
+          type: integer
+        note:
+          type: string
+        updated_at:
+          type: string
+      type: object
+    orms.Page-db_Media:
+      properties:
+        content:
+          items:
+            $ref: '#/components/schemas/db.Media'
+          type: array
+          uniqueItems: false
+        page:
+          type: integer
+        total:
+          type: integer
+      type: object
+    orms.Page-root_AdminOut:
+      properties:
+        content:
+          items:
+            $ref: '#/components/schemas/root.AdminOut'
+          type: array
+          uniqueItems: false
+        page:
+          type: integer
+        total:
+          type: integer
+      type: object
+    orms.Page-root_IpBanOut:
+      properties:
+        content:
+          items:
+            $ref: '#/components/schemas/root.IpBanOut'
+          type: array
+          uniqueItems: false
+        page:
+          type: integer
+        total:
+          type: integer
+      type: object
+    root.AdminIn:
+      properties:
+        name:
+          type: string
+        password:
+          maxLength: 20
+          minLength: 4
+          type: string
+        phone:
+          type: string
+        remark:
+          type: string
+        roles:
+          items:
+            type: integer
+          type: array
+          uniqueItems: false
+        status:
+          $ref: '#/components/schemas/db.SysUserStatus'
+        store_ids:
+          items:
+            type: integer
+          type: array
+          uniqueItems: false
+        supplier_id:
+          type: integer
+        username:
+          maxLength: 20
+          minLength: 4
+          type: string
+        wx_openid:
+          type: string
+      required:
+      - username
+      type: object
+    root.AdminOut:
+      properties:
+        created_at:
+          type: string
+        id:
+          type: integer
+        last_ip:
+          type: string
+        last_login:
+          type: integer
+        name:
+          type: string
+        phone:
+          type: string
+        remark:
+          type: string
+        roles:
+          items:
+            $ref: '#/components/schemas/root.RoleOut'
+          type: array
+          uniqueItems: false
+        status:
+          $ref: '#/components/schemas/db.SysUserStatus'
+        store_ids:
+          items:
+            type: integer
+          type: array
+          uniqueItems: false
+        supplier_id:
+          type: integer
+        updated_at:
+          type: string
+        username:
+          type: string
+        wx_openid:
+          type: string
+      required:
+      - created_at
+      - id
+      - last_ip
+      - last_login
+      - name
+      - phone
+      - remark
+      - status
+      - updated_at
+      - username
+      type: object
+    root.AuthMeAdminOut:
+      properties:
+        avatar_url:
+          type: string
+        id:
+          type: integer
+        last_ip:
+          type: string
+        last_login:
+          type: integer
+        name:
+          type: string
+        phone:
+          type: string
+        remark:
+          type: string
+        roles:
+          items:
+            $ref: '#/components/schemas/root.RoleOut'
+          type: array
+          uniqueItems: false
+        status:
+          $ref: '#/components/schemas/db.SysUserStatus'
+        store_id:
+          type: integer
+        store_ids:
+          items:
+            type: integer
+          type: array
+          uniqueItems: false
+        stores:
+          items:
+            $ref: '#/components/schemas/root.StoreBriefOut'
+          type: array
+          uniqueItems: false
+        username:
+          type: string
+        wx_nickname:
+          type: string
+      required:
+      - id
+      - last_ip
+      - last_login
+      - name
+      - phone
+      - remark
+      - roles
+      - status
+      - username
+      type: object
+    root.IpBanOut:
+      properties:
+        created_at:
+          type: string
+        created_by:
+          type: integer
+        created_by_name:
+          type: string
+        expires_at:
+          type: string
+        id:
+          type: integer
+        ip:
+          type: string
+        reason:
+          type: string
+        status:
+          type: string
+      type: object
+    root.LogoutReq:
+      properties:
+        refresh_token:
+          type: string
+      type: object
+    root.PermissionOut:
+      properties:
+        created_at:
+          type: string
+        description:
+          type: string
+        group:
+          type: string
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+        updated_at:
+          type: string
+      required:
+      - created_at
+      - description
+      - group
+      - id
+      - name
+      - slug
+      - updated_at
+      type: object
+    root.RefreshTokenReq:
+      properties:
+        refresh_token:
+          type: string
+        user_id:
+          type: integer
+      required:
+      - refresh_token
+      - user_id
+      type: object
+    root.RoleIn:
+      properties:
+        description:
+          maxLength: 255
+          type: string
+        name:
+          maxLength: 50
+          minLength: 1
+          type: string
+        permissions:
+          description: permission IDs
+          items:
+            type: integer
+          type: array
+          uniqueItems: false
+        slug:
+          maxLength: 50
+          minLength: 1
+          type: string
+      required:
+      - name
+      - slug
+      type: object
+    root.RoleOut:
+      properties:
+        created_at:
+          type: string
+        description:
+          type: string
+        id:
+          type: integer
+        is_system:
+          type: boolean
+        name:
+          type: string
+        permissions:
+          items:
+            $ref: '#/components/schemas/root.PermissionOut'
+          type: array
+          uniqueItems: false
+        slug:
+          type: string
+        updated_at:
+          type: string
+      required:
+      - created_at
+      - description
+      - id
+      - is_system
+      - name
+      - slug
+      - updated_at
+      type: object
+    root.StoreBriefOut:
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+      type: object
+    root.StoreIn:
+      properties:
+        address:
+          maxLength: 100
+          type: string
+        attatch:
+          $ref: '#/components/schemas/Dict-any'
+        code:
+          maxLength: 50
+          minLength: 1
+          type: string
+        name:
+          maxLength: 50
+          minLength: 1
+          type: string
+        phone:
+          maxLength: 50
+          type: string
+        status:
+          $ref: '#/components/schemas/db.StoreStatus'
+      required:
+      - code
+      - name
+      - status
+      type: object
+    root.StoreOut:
+      properties:
+        address:
+          type: string
+        attatch:
+          $ref: '#/components/schemas/Dict-any'
+        code:
+          type: string
+        created_at:
+          type: string
+        id:
+          type: integer
+        name:
+          type: string
+        phone:
+          type: string
+        status:
+          $ref: '#/components/schemas/db.StoreStatus'
+        updated_at:
+          type: string
+      required:
+      - address
+      - code
+      - created_at
+      - id
+      - name
+      - phone
+      - status
+      - updated_at
+      type: object
+    root.StoreStatusIn:
+      properties:
+        status:
+          $ref: '#/components/schemas/db.StoreStatus'
+      required:
+      - status
+      type: object
+    root.SystemConfigIn:
+      properties:
+        key:
+          maxLength: 100
+          type: string
+        note:
+          maxLength: 255
+          type: string
+        value:
+          maxLength: 500
+          type: string
+      required:
+      - key
+      - value
+      type: object
+externalDocs:
+  description: ""
+  url: ""
+info:
+  contact:
+    name: API Support
+  description: Smart Store Project
+  title: Web_Repo.Feat_ManhattanCafeee
+  version: "1.0"
+openapi: 3.1.0
+paths:
+  /root/api/v1/auth/dev-signin:
+    post:
+      description: Passwordless sign-in in dev environments, issues a JWT directly
+        by username (only enabled in sandbox mode)
+      operationId: Auth__devSignIn
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/DevSignInReq'
+                description: Username
+                summary: data
+        description: Username
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInResp'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+      summary: Dev Environment Sign In
+      tags:
+      - a-auth
+  /root/api/v1/auth/logout:
+    post:
+      description: Admin sign-out, revokes the refresh token
+      operationId: AdminAuth__logout
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/root.LogoutReq'
+                description: Refresh token (optional)
+                summary: data
+        description: Refresh token (optional)
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+          description: OK
+      security:
+      - Bearer: []
+      summary: Admin Sign Out
+      tags:
+      - a-auth
+  /root/api/v1/auth/logout-all:
+    post:
+      description: Signs out the current user's sessions on all devices
+      operationId: AdminAuth__logoutAll
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+          description: OK
+      security:
+      - Bearer: []
+      summary: Sign Out All Devices
+      tags:
+      - a-auth
+  /root/api/v1/auth/me:
+    get:
+      description: Validates the JWT token and returns the current admin's info
+      operationId: Auth__me
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.AuthMeAdminOut'
+          description: OK
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Unauthorized
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Internal Server Error
+      security:
+      - Bearer: []
+      summary: Get Current Admin Info
+      tags:
+      - a-auth
+  /root/api/v1/auth/password-pubkey:
+    get:
+      description: Gets the RSA public key used by clients to encrypt the sign-in
+        password
+      operationId: Auth__passwordPubKey
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+          description: OK
+      summary: Get Password Encryption Public Key
+      tags:
+      - a-auth
+  /root/api/v1/auth/profile:
+    put:
+      description: Updates the current user's avatar URL and/or nickname; empty fields
+        are not overwritten
+      operationId: Auth__updateProfile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/UpdateProfileReq'
+                description: Profile update request
+                summary: data
+        description: Profile update request
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.AuthMeAdminOut'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Unauthorized
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Internal Server Error
+      security:
+      - Bearer: []
+      summary: Update Profile
+      tags:
+      - a-auth
+  /root/api/v1/auth/refresh:
+    post:
+      description: Exchanges the refresh token for a new access token (token rotation)
+      operationId: AdminAuth__refresh
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/root.RefreshTokenReq'
+                description: Refresh token request
+                summary: data
+        description: Refresh token request
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInResp'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Unauthorized
+      summary: Refresh Access Token
+      tags:
+      - a-auth
+  /root/api/v1/auth/signin:
+    post:
+      description: Admin sign-in, returns a JWT token
+      operationId: AdminAuth__signIn
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/SignInReq'
+                description: Sign-in credentials
+                summary: data
+        description: Sign-in credentials
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInResp'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Internal Server Error
+      summary: Admin Sign In
+      tags:
+      - a-auth
+  /root/api/v1/auth/signin-bind:
+    post:
+      description: Verifies username and password, exchanges the WeChat code for an
+        openid, binds it to the account, and issues a JWT
+      operationId: Auth__signInBind
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/SignInBindReq'
+                description: Username, password, WeChat code
+                summary: data
+        description: Username, password, WeChat code
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInResp'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+        "401":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Unauthorized
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Internal Server Error
+      summary: Sign In with Credentials and Bind WeChat
+      tags:
+      - a-auth
+  /root/api/v1/auth/signin-wechat:
+    post:
+      description: WeChat mini program sign-in, exchanges the code from wx.login for
+        a JWT token
+      operationId: Auth__signInWechat
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/StaffWxSignInReq'
+                description: WeChat sign-in code
+                summary: data
+        description: WeChat sign-in code
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInResp'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Internal Server Error
+      summary: Staff WeChat Mini Program Sign In
+      tags:
+      - a-auth
+  /root/api/v1/ip-ban:
+    get:
+      description: Paginated list of active IP bans
+      operationId: IpBan__list
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        schema:
+          default: 1
+          type: integer
+      - description: Page size
+        in: query
+        name: size
+        schema:
+          default: 20
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/orms.Page-root_IpBanOut'
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Internal Server Error
+      security:
+      - Bearer: []
+      summary: IP Ban List
+      tags:
+      - a-root-ipban
+    post:
+      description: Manually bans an IP (empty expires_at means permanent ban)
+      operationId: IpBan__create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/IpBanIn'
+                description: Ban info
+                summary: data
+        description: Ban info
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.IpBanOut'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Internal Server Error
+      security:
+      - Bearer: []
+      summary: Ban IP
+      tags:
+      - a-root-ipban
+  /root/api/v1/ip-ban/unban:
+    post:
+      description: Lifts the IP ban and clears its sign-in attempt counter
+      operationId: IpBan__unban
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/IpBanUnbanIn'
+                description: IP info
+                summary: data
+        description: IP info
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Internal Server Error
+      security:
+      - Bearer: []
+      summary: Unban IP
+      tags:
+      - a-root-ipban
+  /root/api/v1/media:
+    get:
+      description: Paginated query of media files
+      operationId: Media__list
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        schema:
+          default: 1
+          type: integer
+      - description: Page size
+        in: query
+        name: size
+        schema:
+          default: 20
+          type: integer
+      - description: Search keyword
+        in: query
+        name: keyword
+        schema:
+          type: string
+      - description: Module filter (spu/allocation/avatar/media, empty = all)
+        in: query
+        name: module
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/orms.Page-db_Media'
+          description: OK
+      security:
+      - Bearer: []
+      summary: Media List
+      tags:
+      - a-root-media
+  /root/api/v1/media/{id}:
+    delete:
+      description: Deletes a media file (also deletes the physical file)
+      operationId: Media__remove
+      parameters:
+      - description: Media ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+          description: OK
+      security:
+      - Bearer: []
+      summary: Delete Media
+      tags:
+      - a-root-media
+  /root/api/v1/oss/confirm:
+    post:
+      description: Registers a media record after a successful client direct upload
+        to OSS; the server validates key ownership and object existence (HeadObject
+        for authoritative size/type)
+      operationId: Oss__confirm
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/ConfirmIn'
+                description: Object key and original filename
+                summary: data
+        description: Object key and original filename
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfirmOut'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+      security:
+      - Bearer: []
+      summary: Confirm Upload
+      tags:
+      - a-root-oss
+  /root/api/v1/oss/ticket:
+    post:
+      description: Gets an OSS presigned direct-upload ticket (server-signed PUT URL);
+        the client PUTs directly, then calls Oss__confirm to register
+      operationId: Oss__ticket
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/TicketIn'
+                description: Filename and type
+                summary: data
+        description: Filename and type
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketOut'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+      security:
+      - Bearer: []
+      summary: Request Upload Ticket
+      tags:
+      - a-root-oss
+  /root/api/v1/permission:
+    get:
+      description: Gets all permissions
+      operationId: Permission__list
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/root.PermissionOut'
+                type: array
+          description: OK
+      security:
+      - Bearer: []
+      summary: Permission List
+      tags:
+      - a-root-role
+  /root/api/v1/role:
+    get:
+      description: Gets all roles (with permissions)
+      operationId: Role__list
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/root.RoleOut'
+                type: array
+          description: OK
+      security:
+      - Bearer: []
+      summary: Role List
+      tags:
+      - a-root-role
+    post:
+      description: Creates a new role
+      operationId: Role__create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/root.RoleIn'
+                description: Role info
+                summary: data
+        description: Role info
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.RoleOut'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+      security:
+      - Bearer: []
+      summary: Create Role
+      tags:
+      - a-root-role
+  /root/api/v1/role/{id}:
+    delete:
+      description: Deletes the specified role
+      operationId: Role__remove
+      parameters:
+      - description: Role ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Not Found
+      security:
+      - Bearer: []
+      summary: Delete Role
+      tags:
+      - a-root-role
+    get:
+      description: Gets a role by ID (with permissions)
+      operationId: Role__get
+      parameters:
+      - description: Role ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.RoleOut'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Not Found
+      security:
+      - Bearer: []
+      summary: Get Role
+      tags:
+      - a-root-role
+    put:
+      description: Updates role info (including permission associations)
+      operationId: Role__update
+      parameters:
+      - description: Role ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/root.RoleIn'
+                description: Role info
+                summary: data
+        description: Role info
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.RoleOut'
+          description: OK
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Not Found
+      security:
+      - Bearer: []
+      summary: Update Role
+      tags:
+      - a-root-role
+  /root/api/v1/store:
+    get:
+      description: Gets the full store list (unpaged)
+      operationId: Store__list
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/root.StoreOut'
+                type: array
+          description: OK
+      security:
+      - Bearer: []
+      summary: Store List
+      tags:
+      - a-root-store
+    post:
+      description: Creates a new store
+      operationId: Store__create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/root.StoreIn'
+                description: Store info
+                summary: data
+        description: Store info
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.StoreOut'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Conflict
+      security:
+      - Bearer: []
+      summary: Create Store
+      tags:
+      - a-root-store
+  /root/api/v1/store/{id}:
+    delete:
+      description: Deletes a store (relies on DB foreign key constraints)
+      operationId: Store__remove
+      parameters:
+      - description: Store ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Not Found
+      security:
+      - Bearer: []
+      summary: Delete Store
+      tags:
+      - a-root-store
+    get:
+      description: Gets a store by ID
+      operationId: Store__get
+      parameters:
+      - description: Store ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.StoreOut'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Not Found
+      security:
+      - Bearer: []
+      summary: Get Store
+      tags:
+      - a-root-store
+    put:
+      description: Updates store info
+      operationId: Store__update
+      parameters:
+      - description: Store ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/root.StoreIn'
+                description: Store info
+                summary: data
+        description: Store info
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.StoreOut'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Not Found
+        "409":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Conflict
+      security:
+      - Bearer: []
+      summary: Update Store
+      tags:
+      - a-root-store
+  /root/api/v1/store/{id}/status:
+    patch:
+      description: Enables or disables a store (for later event tracking)
+      operationId: Store__toggleStatus
+      parameters:
+      - description: Store ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/root.StoreStatusIn'
+                description: Target status
+                summary: data
+        description: Target status
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.StoreOut'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Not Found
+      security:
+      - Bearer: []
+      summary: Toggle Store Status
+      tags:
+      - a-root-store
+  /root/api/v1/sys-user:
+    get:
+      description: Paginated user list (with roles)
+      operationId: Admin__list
+      parameters:
+      - description: Page number
+        in: query
+        name: page
+        schema:
+          default: 1
+          type: integer
+      - description: Page size
+        in: query
+        name: size
+        schema:
+          default: 20
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/orms.Page-root_AdminOut'
+          description: OK
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Internal Server Error
+      security:
+      - Bearer: []
+      summary: User List
+      tags:
+      - a-root-admin
+    post:
+      description: Creates a new user
+      operationId: Admin__create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/root.AdminIn'
+                description: User info
+                summary: data
+        description: User info
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.AdminOut'
+          description: Created
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Bad Request
+      security:
+      - Bearer: []
+      summary: Create User
+      tags:
+      - a-root-admin
+  /root/api/v1/sys-user/{id}:
+    delete:
+      description: Deletes the specified user
+      operationId: Admin__remove
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Not Found
+      security:
+      - Bearer: []
+      summary: Delete User
+      tags:
+      - a-root-admin
+    get:
+      description: Gets a user by ID (with roles)
+      operationId: Admin__get
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.AdminOut'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Not Found
+      security:
+      - Bearer: []
+      summary: Get User
+      tags:
+      - a-root-admin
+    put:
+      description: Updates user info (including role associations)
+      operationId: Admin__update
+      parameters:
+      - description: User ID
+        in: path
+        name: id
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/root.AdminIn'
+                description: User info
+                summary: data
+        description: User info
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/root.AdminOut'
+          description: OK
+        "404":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Fail'
+          description: Not Found
+      security:
+      - Bearer: []
+      summary: Update User
+      tags:
+      - a-root-admin
+  /root/api/v1/system-config:
+    get:
+      operationId: SystemConfig__list
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/db.SystemConfig'
+                type: array
+          description: OK
+      security:
+      - Bearer: []
+      summary: System Config List
+      tags:
+      - a-root-system-config
+    put:
+      operationId: SystemConfig__set
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+              - $ref: '#/components/schemas/root.SystemConfigIn'
+                description: Config info
+                summary: data
+        description: Config info
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: string
+                type: object
+          description: OK
+      security:
+      - Bearer: []
+      summary: Set System Config
+      tags:
+      - a-root-system-config
+servers:
+- url: localhost:8000

@@ -1,0 +1,63 @@
+-- =====================================================================
+-- Retained migrations after templating (idempotent, safe to re-run)
+-- Covers type changes GORM AutoMigrate cannot handle; the schema body is managed by AutoMigrate
+-- =====================================================================
+
+-- 1. sys_users: add avatar and WeChat nickname columns (nullable, idempotent)
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_users' AND COLUMN_NAME = 'avatar_url');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE sys_users ADD COLUMN avatar_url varchar(500) DEFAULT NULL COMMENT ''Avatar URL''',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'sys_users' AND COLUMN_NAME = 'wx_nickname');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE sys_users ADD COLUMN wx_nickname varchar(100) DEFAULT NULL COMMENT ''WeChat nickname''',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- 2. rates.rate: double -> decimal(12,6) (table is fully rebuilt by -sync, no data risk)
+ALTER TABLE rates MODIFY COLUMN rate decimal(12,6) DEFAULT NULL COMMENT 'Exchange rate';
+
+-- ---------------------------------------------------------------------------
+-- 3. English-ification data migration (2026-08-27): translate system seed
+--    values in existing databases. Idempotent: each UPDATE is guarded by the
+--    old Chinese value, so re-running is a no-op. Fresh databases get the
+--    English values directly from seed.go and need none of these.
+-- ---------------------------------------------------------------------------
+
+-- permissions (name/description per slug)
+UPDATE permissions SET name='View Admins', description='View admin list and details' WHERE slug='admin.view' AND name='查看管理员';
+UPDATE permissions SET name='Create Admin', description='Create admin' WHERE slug='admin.create' AND name='创建管理员';
+UPDATE permissions SET name='Edit Admin', description='Edit admin info' WHERE slug='admin.update' AND name='修改管理员';
+UPDATE permissions SET name='Delete Admin', description='Delete admin' WHERE slug='admin.delete' AND name='删除管理员';
+UPDATE permissions SET name='View User Roles', description='View roles assigned to users' WHERE slug='admin.role.view' AND name='查看用户角色';
+UPDATE permissions SET name='View Roles', description='View role list and details' WHERE slug='role.view' AND name='查看角色';
+UPDATE permissions SET name='Create Role', description='Create role' WHERE slug='role.create' AND name='创建角色';
+UPDATE permissions SET name='Edit Role', description='Edit role info and permissions' WHERE slug='role.update' AND name='修改角色';
+UPDATE permissions SET name='Delete Role', description='Delete role' WHERE slug='role.delete' AND name='删除角色';
+UPDATE permissions SET name='View Banned IPs', description='View IP ban list' WHERE slug='ipban.view' AND name='查看封禁IP';
+UPDATE permissions SET name='Manage Banned IPs', description='Ban and unban IPs' WHERE slug='ipban.manage' AND name='管理封禁IP';
+UPDATE permissions SET name='View Stores', description='View store list and details' WHERE slug='store.view' AND name='查看门店';
+UPDATE permissions SET name='Create Store', description='Create store' WHERE slug='store.create' AND name='创建门店';
+UPDATE permissions SET name='Edit Store', description='Edit store info' WHERE slug='store.update' AND name='修改门店';
+UPDATE permissions SET name='Delete Store', description='Delete store' WHERE slug='store.delete' AND name='删除门店';
+UPDATE permissions SET name='Toggle Store Status', description='Enable/disable store' WHERE slug='store.status' AND name='切换门店状态';
+UPDATE permissions SET name='Upload Media', description='Upload images and videos' WHERE slug='media.upload' AND name='上传媒体';
+UPDATE permissions SET name='Manage Media', description='View and delete media files' WHERE slug='media.manage' AND name='管理媒体';
+
+-- roles
+UPDATE roles SET name='Super Admin', description='System super admin with all permissions' WHERE slug='super_admin' AND name='超级管理员';
+UPDATE roles SET name='Admin', description='Backend admin who manages system users/roles/stores/media etc.' WHERE slug='admin' AND name='管理员';
+
+-- default admin display name
+UPDATE sys_users SET name='System Administrator' WHERE username='admin' AND name='系统管理员';
+
+-- system_configs notes
+UPDATE system_configs SET note='Sidebar hidden menu item IDs, comma-separated' WHERE config_key='sidebar.hidden' AND note='侧边栏隐藏菜单项ID，逗号分隔';
+UPDATE system_configs SET note='Sidebar group ordering, JSON array, e.g. ["Home","System Settings"]' WHERE config_key='sidebar.order' AND note='侧边栏分组排序，JSON数组，如["首页","系统设置"]';
+
+-- auto-ban reason recorded in ip_bans
+UPDATE ip_bans SET reason='Too many failed sign-in attempts (auto-banned by system)' WHERE reason='登录失败次数过多（系统自动封禁）';
