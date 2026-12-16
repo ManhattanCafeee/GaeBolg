@@ -253,9 +253,23 @@ func (m *memRepo) FindOrderTimesByExtID(_ context.Context, ch, extOrderID string
 		return nil, false, nil
 	}
 	return &OrderTimes{
+		OrderTime:   o.OrderTime,
 		PayTime:     o.PayTime,
 		ConfirmTime: o.ConfirmTime,
 		ShippingFee: o.ShippingFee,
+	}, true, nil
+}
+
+func (m *memRepo) FindRefundTimesByExtID(_ context.Context, ch, extRefundID string) (*RefundTimes, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.refunds[ch+":"+extRefundID]
+	if !ok {
+		return nil, false, nil
+	}
+	return &RefundTimes{
+		RefundFinishTime: r.RefundFinishTime,
+		ExtUpdatedAt:     r.ExtUpdatedAt,
 	}, true, nil
 }
 
@@ -363,10 +377,11 @@ func TestSyncerReversePaginationAndIdempotency(t *testing.T) {
 					"refunded":     true,
 					"refundStatus": 2,
 					"createdAt":    now.Add(-5 * time.Minute).UnixMilli(),
-					"refundTime":   now.Add(-2 * time.Minute).UnixMilli(),
-					"updatedAt":    now.Add(-2 * time.Minute).UnixMilli(),
-					"refundFee":    59,
-					"skus":         []map[string]any{{"itemId": "ITEM-1", "skucode": "S1", "itemName": "Box", "appliedCount": 1, "refundedCount": 1, "returnPrice": 59}},
+					// Place refund completion on the next Shanghai calendar day to exercise multi-date AffectedDates
+					"refundTime": now.Add(24 * time.Hour).UnixMilli(),
+					"updatedAt":  now.Add(24 * time.Hour).UnixMilli(),
+					"refundFee":  59,
+					"skus":       []map[string]any{{"itemId": "ITEM-1", "skucode": "S1", "itemName": "Box", "appliedCount": 1, "refundedCount": 1, "returnPrice": 59}},
 				},
 			})
 		}
@@ -418,5 +433,141 @@ func TestSyncerReversePaginationAndIdempotency(t *testing.T) {
 	// Verify refund computed DelayBand == 0 (applied 14min after payTime)
 	if rf := repo.refunds["xhs:R1"]; rf == nil || rf.DelayBand != 0 || rf.Stage != StageBefore || rf.StdReason != StdReasonDontWant {
 		t.Fatalf("unexpected enriched refund: %+v", rf)
+	}
+	// Verify AffectedDates tracks both order date and refund completion date (sorted & deduplicated)
+	orderDate := now.In(shanghai).Format("2006-01-02")
+	refundDate := now.Add(24 * time.Hour).In(shanghai).Format("2006-01-02")
+	if len(sum1.AffectedDates) != 2 || sum1.AffectedDates[0] != orderDate || sum1.AffectedDates[1] != refundDate {
+		t.Fatalf("expected AffectedDates [%s, %s], got %v", orderDate, refundDate, sum1.AffectedDates)
+	}
+}
+
+type fakeBucketShiftConnector struct {
+	order  *RawOrderDetail
+	refund *RawRefundDetail
+}
+
+func (f *fakeBucketShiftConnector) Channel() string { return ChannelXHS }
+func (f *fakeBucketShiftConnector) FetchOrderIDs(_ context.Context, _ string, _, _ time.Time, _ SyncMode) ([]string, bool, error) {
+	if f.order == nil {
+		return nil, false, nil
+	}
+	return []string{f.order.Order.ExtOrderID}, false, nil
+}
+func (f *fakeBucketShiftConnector) FetchOrderDetail(_ context.Context, _, _ string) (*RawOrderDetail, error) {
+	cp := *f.order
+	return &cp, nil
+}
+func (f *fakeBucketShiftConnector) FetchAfterSaleIDs(_ context.Context, _ string, _, _ time.Time, _ SyncMode) ([]string, bool, error) {
+	if f.refund == nil {
+		return nil, false, nil
+	}
+	return []string{f.refund.Refund.ExtRefundID}, false, nil
+}
+func (f *fakeBucketShiftConnector) FetchAfterSaleDetail(_ context.Context, _, _ string) (*RawRefundDetail, error) {
+	cp := *f.refund
+	return &cp, nil
+}
+
+func TestSyncerAffectedDates_BucketShiftAndExtUpdatedFallback(t *testing.T) {
+	dayA := time.Date(2026, 12, 10, 10, 0, 0, 0, shanghai)
+	dayB := time.Date(2026, 12, 12, 15, 0, 0, 0, shanghai)
+	dayC := time.Date(2026, 12, 14, 18, 0, 0, 0, shanghai)
+
+	repo := newMemRepo()
+	conn := &fakeBucketShiftConnector{
+		refund: &RawRefundDetail{
+			Refund: NormalizedRefund{
+				Channel:          ChannelXHS,
+				SellerID:         "s1",
+				ExtRefundID:      "R-SHIFT",
+				ExtOrderID:       "",
+				IsRefunded:       true,
+				RefundFinishTime: nil,  // NULL -> falls back to ExtUpdatedAt (dayA)
+				ExtUpdatedAt:     dayA, // 2026-12-10
+			},
+		},
+	}
+	syncer := NewSyncer(conn, repo, nil).WithNow(func() time.Time { return dayA.Add(time.Minute) })
+
+	// Pass 1: RefundFinishTime == nil -> AffectedDates uses ExtUpdatedAt fallback (2026-12-10)
+	sum1, err := syncer.RunIncremental(context.Background(), "s1")
+	if err != nil {
+		t.Fatalf("RunIncremental #1 failed: %v", err)
+	}
+	if len(sum1.AffectedDates) != 1 || sum1.AffectedDates[0] != "2026-12-10" {
+		t.Fatalf("expected fallback AffectedDates [2026-12-10], got %v", sum1.AffectedDates)
+	}
+
+	// Pass 2: Later sync populates RefundFinishTime on dayB (2026-12-12) ->
+	// AffectedDates MUST contain BOTH old bucket 2026-12-10 and new bucket 2026-12-12 to prevent stale DWS rows!
+	conn.refund.Refund.RefundFinishTime = &dayB
+	conn.refund.Refund.ExtUpdatedAt = dayB
+	syncer.WithNow(func() time.Time { return dayB.Add(time.Minute) })
+
+	sum2, err := syncer.RunIncremental(context.Background(), "s1")
+	if err != nil {
+		t.Fatalf("RunIncremental #2 failed: %v", err)
+	}
+	if len(sum2.AffectedDates) != 2 || sum2.AffectedDates[0] != "2026-12-10" || sum2.AffectedDates[1] != "2026-12-12" {
+		t.Fatalf("expected bucket-shift AffectedDates [2026-12-10, 2026-12-12], got %v", sum2.AffectedDates)
+	}
+
+	// Pass 3: Order pay_time bucket shift from dayA to dayC also records both old and new dates
+	conn.refund = nil
+	conn.order = &RawOrderDetail{
+		Order: NormalizedOrder{
+			Channel:      ChannelXHS,
+			SellerID:     "s1",
+			ExtOrderID:   "O-SHIFT",
+			OrderTime:    dayA,
+			PayTime:      &dayA,
+			ExtUpdatedAt: dayA,
+			IsPaid:       true,
+		},
+	}
+	if _, err := syncer.RunIncremental(context.Background(), "s1"); err != nil {
+		t.Fatalf("order sync #1 failed: %v", err)
+	}
+	conn.order.Order.PayTime = &dayC
+	conn.order.Order.OrderTime = dayC
+	syncer.WithNow(func() time.Time { return dayC.Add(time.Minute) })
+	sum3, err := syncer.RunIncremental(context.Background(), "s1")
+	if err != nil {
+		t.Fatalf("order sync #2 failed: %v", err)
+	}
+	if len(sum3.AffectedDates) != 2 || sum3.AffectedDates[0] != "2026-12-10" || sum3.AffectedDates[1] != "2026-12-14" {
+		t.Fatalf("expected order bucket-shift AffectedDates [2026-12-10, 2026-12-14], got %v", sum3.AffectedDates)
+	}
+}
+
+func TestNormalizeXHSOrderNonZeroTimeFallback(t *testing.T) {
+	payTS := time.Date(2026, 12, 1, 12, 0, 0, 0, shanghai).UnixMilli()
+	got := NormalizeXHSOrder("s1", &xhs.GetOrderDetailResp{
+		PackageID:      "P-NO-CREATED",
+		PaidTime:       payTS,
+		TotalPayAmount: 1000,
+	}, nil, NormalizerConfig{})
+	if got.Order.OrderTime.IsZero() || got.Order.ExtUpdatedAt.IsZero() {
+		t.Fatalf("expected non-zero OrderTime and ExtUpdatedAt fallback, got orderTime=%v extUpdated=%v", got.Order.OrderTime, got.Order.ExtUpdatedAt)
+	}
+	if !got.Order.OrderTime.Equal(*got.Order.PayTime) {
+		t.Fatalf("expected OrderTime to fall back to PayTime, got %v vs %v", got.Order.OrderTime, got.Order.PayTime)
+	}
+
+	// All-zero upstream timestamps must produce a deterministic non-zero sentinel (idempotent across calls)
+	got1 := NormalizeXHSOrder("s1", &xhs.GetOrderDetailResp{PackageID: "P-ALL-ZERO"}, nil, NormalizerConfig{})
+	got2 := NormalizeXHSOrder("s1", &xhs.GetOrderDetailResp{PackageID: "P-ALL-ZERO"}, nil, NormalizerConfig{})
+	if got1.Order.OrderTime.IsZero() || got1.Order.ExtUpdatedAt.IsZero() {
+		t.Fatalf("expected non-zero sentinel fallback when all upstream timestamps are zero")
+	}
+	if !got1.Order.OrderTime.Equal(got2.Order.OrderTime) || !IsSentinelTime(got1.Order.OrderTime) {
+		t.Fatalf("expected deterministic sentinel time across calls, got %v vs %v", got1.Order.OrderTime, got2.Order.OrderTime)
+	}
+	// Sentinel timestamps should not pollute AffectedDates
+	dates := map[string]struct{}{}
+	recordOrderDates(dates, &got1.Order)
+	if len(dates) != 0 {
+		t.Fatalf("expected sentinel order timestamp to be excluded from AffectedDates, got %v", dates)
 	}
 }

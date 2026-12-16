@@ -122,20 +122,43 @@ func DetermineRefundStage(confirmTime, applyTime *time.Time) string {
 	return StageAfter
 }
 
+// FallbackSentinelTime returns a deterministic non-zero timestamp (Unix epoch in loc) valid in MySQL 8.4 DATETIME(3).
+func FallbackSentinelTime(loc *time.Location) time.Time {
+	if loc == nil {
+		loc = shanghai
+	}
+	return time.Unix(0, 0).In(loc)
+}
+
+// IsSentinelTime reports whether t is zero or the Unix-epoch fallback sentinel.
+func IsSentinelTime(t time.Time) bool {
+	return t.IsZero() || t.Unix() == 0
+}
+
 // NormalizeXHSOrder converts a Xiaohongshu order.getOrderDetail payload into RawOrderDetail.
 func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json.RawMessage, cfg NormalizerConfig) *RawOrderDetail {
 	loc := cfg.loc()
 
 	orderTimePtr := NormalizeUnixTime(detail.CreatedTime, loc)
-	var orderTime time.Time
-	if orderTimePtr != nil {
-		orderTime = *orderTimePtr
-	}
 	payTime := NormalizeUnixTime(detail.PaidTime, loc)
 	deliveryTime := NormalizeUnixTime(detail.DeliveryTime, loc)
 	confirmTime := NormalizeUnixTime(detail.FinishTime, loc)
 	cancelTime := NormalizeUnixTime(detail.CancelTime, loc)
 	extUpdatedPtr := NormalizeUnixTime(detail.UpdateTime, loc)
+
+	// Guard against zero time.Time{} which MySQL 8.4 strict mode rejects for DATETIME(3) NOT NULL columns.
+	// Uses deterministic Unix-epoch sentinel when all upstream timestamps are absent so re-syncs remain idempotent.
+	var orderTime time.Time
+	switch {
+	case orderTimePtr != nil:
+		orderTime = *orderTimePtr
+	case payTime != nil:
+		orderTime = *payTime
+	case extUpdatedPtr != nil:
+		orderTime = *extUpdatedPtr
+	default:
+		orderTime = FallbackSentinelTime(loc)
+	}
 	extUpdated := orderTime
 	if extUpdatedPtr != nil {
 		extUpdated = *extUpdatedPtr
@@ -257,7 +280,7 @@ func NormalizeXHSRefund(sellerID string, detail *xhs.AfterSaleDetailResp, raw js
 	case applyTime != nil:
 		extUpdated = *applyTime
 	default:
-		extUpdated = time.Now().In(loc)
+		extUpdated = FallbackSentinelTime(loc)
 	}
 
 	isRefunded := detail.Refunded || detail.RefundStatus == xhs.RefundStatusSuccess

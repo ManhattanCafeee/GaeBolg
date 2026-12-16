@@ -3,6 +3,7 @@ package task
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -11,8 +12,11 @@ import (
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/db"
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/service/ingest"
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/service/ingest/store"
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/service/revenue"
+	revstore "github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/service/revenue/store"
 
 	"github.com/gofiber/fiber/v3/log"
+	"github.com/shopspring/decimal"
 )
 
 type xhsRuntime struct {
@@ -104,6 +108,122 @@ func XHSReconcileSync() {
 	}
 }
 
+const (
+	dwsRebuildLockKeyPrefix = "dws:rebuild:lock:"
+	dwsRebuildLockTTL       = 10 * time.Minute
+	dwsRebuildTimeout       = 10 * time.Minute
+)
+
+// RevenueEngineConfig builds and validates a revenue.EngineConfig from loaded conf.App settings.
+func RevenueEngineConfig() (revenue.EngineConfig, error) {
+	cfg := revenue.DefaultEngineConfig()
+
+	basis := strings.ToLower(strings.TrimSpace(conf.App.XHSRevenueTimeBasis))
+	switch basis {
+	case "", revenue.TimeBasisPaidTime:
+		cfg.RevenueTimeBasis = revenue.TimeBasisPaidTime
+	case revenue.TimeBasisOrderTime:
+		cfg.RevenueTimeBasis = revenue.TimeBasisOrderTime
+	default:
+		return cfg, fmt.Errorf("invalid xhs.revenue_time_basis %q (want paid_time | order_time)", conf.App.XHSRevenueTimeBasis)
+	}
+
+	rateRaw := strings.TrimSpace(conf.App.XHSServiceFeeRate)
+	if rateRaw != "" {
+		r, err := decimal.NewFromString(rateRaw)
+		if err != nil || r.IsNegative() || r.GreaterThan(decimal.NewFromInt(1)) {
+			return cfg, fmt.Errorf("invalid xhs.service_fee_rate %q (must be a decimal between 0 and 1)", conf.App.XHSServiceFeeRate)
+		}
+		cfg.ServiceFeeRates[revenue.ChannelXHS] = r
+	}
+	return cfg, nil
+}
+
+// RebuildXHSDWSDates incrementally rebuilds dws_revenue_daily for the specified YYYY-MM-DD calendar dates,
+// guarded by a channel-scoped Redis distributed lock when Redis is initialized.
+func RebuildXHSDWSDates(ctx context.Context, dates []string) (int, error) {
+	if len(dates) == 0 {
+		return 0, nil
+	}
+	cfg, err := RevenueEngineConfig()
+	if err != nil {
+		return 0, err
+	}
+	if db.Tx == nil {
+		return 0, fmt.Errorf("database connection is not initialized")
+	}
+	if db.Rx != nil {
+		locker := store.NewRedisLocker(db.Rx)
+		lockKey := dwsRebuildLockKeyPrefix + db.ChannelXHS
+		unlock, acquired, lerr := locker.TryLock(ctx, lockKey, dwsRebuildLockTTL)
+		if lerr != nil {
+			return 0, fmt.Errorf("acquire dws rebuild lock %s: %w", lockKey, lerr)
+		}
+		if !acquired {
+			return 0, fmt.Errorf("%w: %s", ingest.ErrSyncLocked, lockKey)
+		}
+		defer func() {
+			_ = unlock(context.Background())
+		}()
+	}
+
+	rebuilder := revenue.NewDwsRebuilder(revstore.NewGormRepository(db.Tx), cfg)
+	rows, err := rebuilder.RebuildDates(ctx, db.ChannelXHS, dates)
+	if err != nil {
+		return rows, err
+	}
+	log.Infof("[task][dws] rebuilt %d rows for channel=%s dates=%d", rows, db.ChannelXHS, len(dates))
+	return rows, nil
+}
+
+// RebuildXHSDWSRange rebuilds dws_revenue_daily across inclusive [startDate, endDate] (YYYY-MM-DD).
+func RebuildXHSDWSRange(ctx context.Context, startDate, endDate string) (int, error) {
+	dates, err := revenue.DateRange(startDate, endDate)
+	if err != nil {
+		return 0, err
+	}
+	return RebuildXHSDWSDates(ctx, dates)
+}
+
+// RebuildDWSFromFlags dispatches CLI -sync -sync-target=dws using -sync-from / -sync-to (defaults to last 7 days).
+func RebuildDWSFromFlags() error {
+	if _, err := RevenueEngineConfig(); err != nil {
+		return err
+	}
+	fromRaw := strings.TrimSpace(conf.Flag.SyncFrom)
+	toRaw := strings.TrimSpace(conf.Flag.SyncTo)
+
+	var startDate, endDate string
+	switch {
+	case fromRaw == "" && toRaw == "":
+		now := time.Now().In(revenue.ShanghaiLocation())
+		endDate = now.Format("2006-01-02")
+		startDate = now.AddDate(0, 0, -(ingest.DefaultLookback - 1)).Format("2006-01-02")
+	case fromRaw != "" && toRaw != "":
+		fromT, err := parseCLITime(fromRaw, false)
+		if err != nil {
+			return fmt.Errorf("invalid -sync-from %q: %w", fromRaw, err)
+		}
+		toT, err := parseCLITime(toRaw, true)
+		if err != nil {
+			return fmt.Errorf("invalid -sync-to %q: %w", toRaw, err)
+		}
+		loc := revenue.ShanghaiLocation()
+		startDate = fromT.In(loc).Format("2006-01-02")
+		endDate = toT.In(loc).Format("2006-01-02")
+		if endDate < startDate {
+			return fmt.Errorf("invalid dws rebuild range: -sync-to (%s) must be on or after -sync-from (%s)", endDate, startDate)
+		}
+	default:
+		return fmt.Errorf("both -sync-from and -sync-to must be provided together (or both omitted for last %d days)", ingest.DefaultLookback)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), dwsRebuildTimeout)
+	defer cancel()
+	_, err := RebuildXHSDWSRange(ctx, startDate, endDate)
+	return err
+}
+
 // RunXHSIncremental runs incremental sync for sellerID (or all active XHS shops when sellerID is empty).
 func RunXHSIncremental(sellerID string) error {
 	rt, err := newXHSRuntime()
@@ -115,6 +235,8 @@ func RunXHSIncremental(sellerID string) error {
 		return err
 	}
 	ctx := context.Background()
+	affected := make(map[string]struct{})
+	succeeded := 0
 	var firstErr error
 	for _, sid := range sellers {
 		sum, err := rt.syncer.RunIncremental(ctx, sid)
@@ -125,7 +247,14 @@ func RunXHSIncremental(sellerID string) error {
 			}
 			continue
 		}
+		succeeded++
+		if sum != nil {
+			addDatesToSet(affected, sum.AffectedDates)
+		}
 		log.Infof("[task][xhs] incremental seller=%s ok: orders=%d refunds=%d", sid, sum.OrdersSynced, sum.RefundSynced)
+	}
+	if succeeded > 0 {
+		rebuildAffectedDWSBestEffort(affected)
 	}
 	return firstErr
 }
@@ -141,6 +270,8 @@ func RunXHSBackfill(sellerID string, from, to time.Time) error {
 		return err
 	}
 	ctx := context.Background()
+	affected := make(map[string]struct{})
+	succeeded := 0
 	var firstErr error
 	for _, sid := range sellers {
 		sum, err := rt.syncer.RunBackfill(ctx, sid, from, to)
@@ -151,8 +282,19 @@ func RunXHSBackfill(sellerID string, from, to time.Time) error {
 			}
 			continue
 		}
+		succeeded++
+		if sum != nil {
+			addDatesToSet(affected, sum.AffectedDates)
+		}
 		log.Infof("[task][xhs] backfill seller=%s [%s..%s] ok: orders=%d refunds=%d",
 			sid, from.Format(time.RFC3339), to.Format(time.RFC3339), sum.OrdersSynced, sum.RefundSynced)
+	}
+	if succeeded > 0 {
+		loc := revenue.ShanghaiLocation()
+		if rangeDates, derr := revenue.DateRange(from.In(loc).Format("2006-01-02"), to.In(loc).Format("2006-01-02")); derr == nil {
+			addDatesToSet(affected, rangeDates)
+		}
+		rebuildAffectedDWSBestEffort(affected)
 	}
 	return firstErr
 }
@@ -167,7 +309,12 @@ func RunXHSReconcile(sellerID string, lookbackDays int) error {
 	if err != nil {
 		return err
 	}
+	if lookbackDays <= 0 {
+		lookbackDays = ingest.DefaultLookback
+	}
 	ctx := context.Background()
+	affected := make(map[string]struct{})
+	succeeded := 0
 	var firstErr error
 	for _, sid := range sellers {
 		sum, err := rt.syncer.RunReconcile(ctx, sid, lookbackDays)
@@ -178,9 +325,44 @@ func RunXHSReconcile(sellerID string, lookbackDays int) error {
 			}
 			continue
 		}
+		succeeded++
+		if sum != nil {
+			addDatesToSet(affected, sum.AffectedDates)
+		}
 		log.Infof("[task][xhs] reconcile seller=%s ok: orders=%d refunds=%d", sid, sum.OrdersSynced, sum.RefundSynced)
 	}
+	if succeeded > 0 {
+		now := time.Now().In(revenue.ShanghaiLocation())
+		if rangeDates, derr := revenue.DateRange(now.AddDate(0, 0, -lookbackDays).Format("2006-01-02"), now.Format("2006-01-02")); derr == nil {
+			addDatesToSet(affected, rangeDates)
+		}
+		rebuildAffectedDWSBestEffort(affected)
+	}
 	return firstErr
+}
+
+func addDatesToSet(dst map[string]struct{}, dates []string) {
+	for _, d := range dates {
+		if d != "" {
+			dst[d] = struct{}{}
+		}
+	}
+}
+
+func rebuildAffectedDWSBestEffort(affected map[string]struct{}) {
+	if len(affected) == 0 {
+		return
+	}
+	dates := make([]string, 0, len(affected))
+	for d := range affected {
+		dates = append(dates, d)
+	}
+	sort.Strings(dates)
+	ctx, cancel := context.WithTimeout(context.Background(), dwsRebuildTimeout)
+	defer cancel()
+	if _, err := RebuildXHSDWSDates(ctx, dates); err != nil {
+		log.Errorf("[task][dws] incremental rebuild failed for %d dates: %v", len(dates), err)
+	}
 }
 
 // SyncXHSFromFlags dispatches CLI -sync invocations for Xiaohongshu using conf.Flag options.

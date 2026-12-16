@@ -241,3 +241,21 @@ func TestValidateOpenAPIConfig(t *testing.T) {
 		t.Fatal("expected error for default_rate_limit_rpm <= 0")
 	}
 }
+
+func TestValidateRevenueConfig(t *testing.T) {
+	// Validates revenue settings even when XHSEnabled == false
+	ok := &AppConf{XHSEnabled: false, XHSRevenueTimeBasis: "paid_time", XHSServiceFeeRate: "0.06"}
+	if err := ok.ValidateRevenueConfig(); err != nil {
+		t.Fatalf("expected valid revenue config to pass, got: %v", err)
+	}
+	for _, bad := range []*AppConf{
+		{XHSEnabled: false, XHSRevenueTimeBasis: "bogus", XHSServiceFeeRate: "0.06"},
+		{XHSEnabled: false, XHSRevenueTimeBasis: "paid_time", XHSServiceFeeRate: "1.5"},
+		{XHSEnabled: false, XHSRevenueTimeBasis: "paid_time", XHSServiceFeeRate: "-0.01"},
+		{XHSEnabled: false, XHSRevenueTimeBasis: "paid_time", XHSServiceFeeRate: "not-a-number"},
+	} {
+		if err := bad.ValidateRevenueConfig(); err == nil {
+			t.Fatalf("expected error for invalid revenue config %+v", bad)
+		}
+	}
+}

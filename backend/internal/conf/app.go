@@ -290,6 +290,9 @@ func LoadApp() {
 	if err := App.ValidateXHSConfig(); err != nil {
 		log.Fatalf("XHS config validation failed: %v", err)
 	}
+	if err := App.ValidateRevenueConfig(); err != nil {
+		log.Fatalf("Revenue config validation failed: %v", err)
+	}
 	if err := App.ValidateOpenAPIConfig(); err != nil {
 		log.Fatalf("OpenAPI config validation failed: %v", err)
 	}
@@ -420,7 +423,14 @@ func (a *AppConf) ValidateXHSConfig() error {
 	if a.XHSRefundAmountUnit != "yuan" && a.XHSRefundAmountUnit != "cent" {
 		return fmt.Errorf("xhs.refund_amount_unit must be 'yuan' or 'cent', got %q", a.XHSRefundAmountUnit)
 	}
-	if a.XHSRevenueTimeBasis != "paid_time" && a.XHSRevenueTimeBasis != "order_time" {
+	return a.ValidateRevenueConfig()
+}
+
+// ValidateRevenueConfig validates revenue aggregation settings (revenue_time_basis and service_fee_rate)
+// independently of xhs.enabled so offline DWS rebuilds and revenue queries cannot silently consume invalid values.
+func (a *AppConf) ValidateRevenueConfig() error {
+	basis := strings.ToLower(strings.TrimSpace(a.XHSRevenueTimeBasis))
+	if basis != "paid_time" && basis != "order_time" {
 		return fmt.Errorf("xhs.revenue_time_basis must be 'paid_time' or 'order_time', got %q", a.XHSRevenueTimeBasis)
 	}
 	feeRate, err := decimal.NewFromString(strings.TrimSpace(a.XHSServiceFeeRate))

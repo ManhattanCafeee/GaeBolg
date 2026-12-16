@@ -26,6 +26,8 @@ func Sync() error {
 			return fmt.Errorf("xhs sync requested but xhs.enabled is false")
 		}
 		return SyncXHSFromFlags()
+	case "dws":
+		return RebuildDWSFromFlags()
 	case "all":
 		Rate()
 		if conf.App.XHSEnabled {
@@ -33,7 +35,7 @@ func Sync() error {
 		}
 		return nil
 	default:
-		return fmt.Errorf("unknown -sync-target %q (want all | rate | xhs)", target)
+		return fmt.Errorf("unknown -sync-target %q (want all | rate | xhs | dws)", target)
 	}
 }
 

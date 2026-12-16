@@ -7,7 +7,7 @@ Backend-only Go repository for **Web_Repo.Feat_ManhattanCafeee / Smart Store Pro
 - **Purpose**: Go monolith exposing a Fiber v3 REST API for administration and public endpoints, with MySQL persistence, Redis caching/locking, cron jobs, and external integrations (WeChat, Aliyun OSS, exchange rates, XHS Open Platform).
 - **Stack**: Go 1.25.0, Fiber v3.1.0, GORM v1.31.1 + MySQL 8.4, go-redis v9, robfig/cron v3, Viper/TOML, `natools4go` (`fext`, `orms`, `concur`, `vipers`), shopspring/decimal, swag v2 (OpenAPI 3.1) + Scalar UI.
 - **Repository layout**: `backend/` is the single Go module `github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee`; `docs/` holds migration SQL/runbook, ER diagram, dependency policy, and XHS design docs; `backend/docs/` holds committed generated Swagger output.
-- **Current state**: XHS client/token manager/ingestion models, config, CLI, and cron exist, but no HTTP routes are wired for XHS sync, warehouse/revenue config, or Open API clients. `internal/mail` exists but is not imported by handlers/tasks. `DwsRevenueDaily` is migrated but has no aggregation code yet.
+- **Current state**: XHS client/token manager/ingestion pipeline, DWS incremental rebuild (`DwsRevenueDaily`), revenue & after-sales aggregation engine (`internal/service/revenue/`), config, CLI, and cron exist, but no HTTP routes are wired yet for `/open/api/v1` or admin XHS/revenue/OpenAPI management (M4). `internal/mail` exists but is not imported by handlers/tasks.
 
 ## Architecture & Data Flow
 
@@ -54,8 +54,9 @@ srv.Setup() → Fiber v3 (fext.ErrorHandler, proxy config, IP validation)
 - `internal/client/wechat.go`: `wechatpay-go` client + raw HTTP for revoke; lazy re-init guarded by mutex; init errors log and continue.
 - `internal/client/rate.go` + `internal/task/rates.go`: fetch exchange rates, truncate `rates`, insert per configured currency.
 - `internal/client/xhs/`: standalone XHS Open Platform client (intentionally no `internal/db` import): MD5 signing, QPS spacing, retry/backoff, OAuth `TokenManager` (30-min refresh window, Redis distributed lock, tokens encrypted at rest with `auth.DeriveKey(xhs.token_enc_secret)`), order reverse pagination/adaptive bisection, after-sale quirks (`haxNext` typo, ms/s, cent/yuan).
-- `internal/service/ingest/`: channel-agnostic `ChannelConnector`, `Repository`, `Syncer`, `Normalizer`, window slicer (backfill `24h-1s`, incremental `25m` overlap `5m`), adaptive ID collection; `ingest/store` provides GORM repository, Redis locker, encrypted token store. Core `ingest` package avoids `internal/db` so it is offline-testable with fakes.
-- `internal/task/task.go` (`cron.WithSeconds()`): always `0 0 0,12 * * ?` → `Rate()`; when `xhs.enabled=true`: every 20 min token refresh, every 6h incremental sync, `0 15 2 * * ?` reconcile (T-1..T-7). `task.Sync` runs CLI sync sequentially per seller and returns first error.
+- `internal/service/ingest/`: channel-agnostic `ChannelConnector`, `Repository`, `Syncer`, `Normalizer`, window slicer (backfill `24h-1s`, incremental `25m` overlap `5m`), adaptive ID collection, and `AffectedDates` tracking; `ingest/store` provides GORM repository, Redis locker, encrypted token store. Core `ingest` package avoids `internal/db` so it is offline-testable with fakes.
+- `internal/service/revenue/`: channel-agnostic `DwsRebuilder` (incremental `dws_revenue_daily` rebuild with cent-conserving SKU allocation) and `Engine` (10 revenue & after-sales metrics, trend, breakdown, products, refund analysis, target/3-factor gap attribution, filters); `revenue/store` provides GORM persistence/query adapter. Core `revenue` package avoids `internal/db` for offline unit testing.
+- `internal/task/task.go` (`cron.WithSeconds()`): always `0 0 0,12 * * ?` → `Rate()`; when `xhs.enabled=true`: every 20 min token refresh, every 6 min incremental sync, `0 15 2 * * ?` reconcile (T-1..T-7); XHS sync jobs trigger best-effort incremental DWS rebuild on affected dates. `task.Sync` supports `all | rate | xhs | dws` and returns first error.
 - **Hot-reload boundary**: `conf.Reload` reloads `conf.App`; `db.Reload` updates GORM log level. OSS is rebuilt per call; XHS runtime per task/command. JWT signer, WeChat client, RSA key, token manager, password crypto, and routes are startup-fixed (restart required).
 
 ## Key Directories
@@ -71,6 +72,7 @@ srv.Setup() → Fiber v3 (fext.ErrorHandler, proxy config, IP validation)
 | `backend/internal/client/` | WeChat, OSS, exchange rate, resty downloader; `xhs/` XHS API/OAuth client |
 | `backend/internal/task/` | Cron jobs and sync orchestration (`Rate`, XHS refresh/inc/reconcile/backfill) |
 | `backend/internal/service/ingest/` | Channel-agnostic ingestion contracts/normalizer/slicer/syncer; `store/` GORM/Redis adapters |
+| `backend/internal/service/revenue/` | DWS incremental builder + 10-metric revenue/after-sales aggregation engine; `store/` GORM adapter |
 | `backend/internal/mail/` | SMTP send + verification-code template (currently unwired) |
 | `backend/tests/` | Go integration API tests + bash smoke script |
 | `backend/docs/` | Generated Swagger (`docs.go`, `swagger.json`, `swagger.yaml`); **do not hand-edit** |
@@ -92,7 +94,7 @@ go run main.go                      # HTTP server :8000
 go run main.go -rstdb               # drop & recreate DB (one migrate+seed pass already ran in init)
 go run main.go -migration           # AutoMigrate + seeds (also runs at every startup)
 go run main.go -adminadd            # interactive super_admin creation
-go run main.go -sync                # exchange-rate sync (+ XHS if enabled); flags: -sync-target all|rate|xhs, -sync-mode inc|backfill|reconcile, -sync-from, -sync-to, -sync-seller
+go run main.go -sync                # exchange-rate sync (+ XHS if enabled); flags: -sync-target all|rate|xhs|dws, -sync-mode inc|backfill|reconcile, -sync-from, -sync-to, -sync-seller
 go run main.go -xhs-auth-code <code>
 go run main.go -httpTest            # boots server in-process (refuses busy port) + runs integration tests
 
@@ -111,11 +113,8 @@ Other flags defined in `internal/conf/flag.go`: `-conf`, `-type`, `-confname`.
 ### Testing commands
 
 ```bash
-# CI offline unit tests
-go test ./internal/client/ ./internal/conf/
-
-# Other offline unit tests (not currently in CI)
-go test ./internal/auth/ ./internal/task/ ./internal/service/ingest/ ./internal/client/xhs/
+# CI offline unit tests (with race detector)
+go test -race ./internal/auth/ ./internal/client/... ./internal/conf/ ./internal/service/ingest/ ./internal/service/revenue/ ./internal/task/
 
 # Integration tests against a live server (needs conf.toml + MySQL + Redis)
 go test -v ./tests/ -timeout 120s
@@ -154,6 +153,7 @@ bash tests/api_test.sh [base_url] [admin_username] [admin_password]
 - `backend/internal/client/wechat.go`, `oss.go`, `rate.go`, `client.go`; `client/xhs/{client,oauth,order,after_sale}.go` — external integrations.
 - `backend/internal/task/{task,rates,xhs}.go` — cron schedule and sync CLI.
 - `backend/internal/service/ingest/{types,normalizer,slicer,syncer,xhs_connector}.go` + `store/{gorm_repo,redis_locker,token_store}.go` — ingestion pipeline/adapters.
+- `backend/internal/service/revenue/{types,calendar,dws_builder,engine}.go` + `store/gorm_repo.go` — DWS incremental rebuild and 10-metric revenue/after-sales aggregation engine.
 - `backend/internal/mail/{mail,template}.go` — unused SMTP/verification helpers.
 - `backend/conf.example.toml`, `docker-compose.yml` — config template and local services.
 - `backend/docs/{docs.go,swagger.json,swagger.yaml}` — generated OpenAPI consumed by `/docs/*` (don't hand-edit).
@@ -165,14 +165,14 @@ bash tests/api_test.sh [base_url] [admin_username] [admin_password]
 - **Notable non-GA dependencies** (see `docs/DEPENDENCIES.md`): personal lib `natools4go v1.24.4` (supplies `fext`, `orms`, `concur`, `flags`, `vipers`), `swag v2.0.0-rc5` (regenerating/committing `backend/docs/` required), `resty v3.0.0-beta.6`. Non-GA/personal-lib upgrades must pass full CI, not just local compile.
 - **Formatting/lint**: tabs/`gofmt` (`backend/.editorconfig`), `go fmt ./...`; no linter config exists; CI enforces `gofmt -l .` and `go vet ./...`. No Makefile/justfile.
 - **Local services**: MySQL 8.4 and Redis 7 via `docker-compose.yml`; default DB `web_repo_feat_manhattan_cafeee`, root password `changeme`, Redis db 15 used by app config. Config defaults: port `8000`, debug true in template, OSS disabled, seeded admin `admin/123456`.
-- **CI** (`.github/workflows/backend.yml`): triggers on push/PR to `main` for `backend/**` or workflow changes; Go 1.25.x, `ubuntu-latest`, MySQL 8.4 + Redis 7 service containers; runs `gofmt -l .` check → `go vet ./...` → `go build ./...` → `cp conf.example.toml conf.toml` → `go run main.go -httpTest` → `go test ./internal/client/ ./internal/conf/`.
+- **CI** (`.github/workflows/backend.yml`): triggers on push/PR to `main` for `backend/**` or workflow changes; Go 1.25.x, `ubuntu-latest`, MySQL 8.4 + Redis 7 service containers; runs `gofmt -l .` check → `go vet ./...` → `go build ./...` → `cp conf.example.toml conf.toml` → `go run main.go -httpTest` → `go test -race ./internal/auth/ ./internal/client/... ./internal/conf/ ./internal/service/ingest/ ./internal/service/revenue/ ./internal/task/`.
 
 ## Testing & QA
 
 - **Frameworks**: Go stdlib `testing` only (no testify). Integration tests use HTTP against a live server; unit tests use in-memory fakes and `httptest`.
 - **Test-binary isolation**: `internal/conf/flag.go:IsTestBinary()` detects `-test.` args; `conf` skips loading `conf.toml` and `db` skips MySQL/Redis init for test binaries. Tests must set `conf.App` themselves. Tests mutating package globals (`conf`, `task`, `client`, `auth`) must stay sequential (no `t.Parallel`).
 - **Integration tests** (`backend/tests/api_test.go`): style `TestXxx` + `t.Run`; helpers `signin(t)`, `req(method, path, body, token)`, `mustOK/must400/must401/must404`; data self-provisioned via API with `time.Now().UnixMilli()` suffixes and inline DELETE cleanup (no `t.Cleanup`, no `t.Parallel`), though some fixed values remain (`TSTORE01`, `updatedadmin`). Covers auth, store CRUD, admin CRUD, role/permission CRUD, public rate, 401 sweep, 404. Requires server + MySQL + Redis; `go run main.go -httpTest` boots server and runs them. Note `-httpTest` does not pass `BASE_URL` to the spawned test process, so a non-8000 app port breaks default targeting.
-- **Offline unit tests**: `internal/client/oss_test.go` (OSS signing/ticket/normalization with fake AK/SK, mutates global conf), `internal/conf/app_test.go` (placeholders, XHS/OpenAPI validation), `internal/auth/crypto_test.go` (AES round-trip/wrong key), `internal/task/task_test.go` (sync guards/errors), `internal/client/xhs/*_test.go` (signing/retry/OAuth refresh under concurrency/order+after-sale quirks with `httptest`), `internal/service/ingest/ingest_test.go` (slicing, adaptive bisection/dedup, normalization, syncer pagination/idempotency with in-memory fakes/clock).
+- **Offline unit tests**: `internal/client/oss_test.go` (OSS signing/ticket/normalization with fake AK/SK, mutates global conf), `internal/conf/app_test.go` (placeholders, XHS/OpenAPI validation), `internal/auth/crypto_test.go` (AES round-trip/wrong key), `internal/task/task_test.go` (sync/DWS guards/errors), `internal/client/xhs/*_test.go` (signing/retry/OAuth refresh under concurrency/order+after-sale quirks with `httptest`), `internal/service/ingest/ingest_test.go` (slicing, adaptive bisection/dedup, normalization, syncer pagination/idempotency/AffectedDates with in-memory fakes/clock), `internal/service/revenue/{dws_builder_test,engine_test}.go` (cent-conserving DWS rebuild, all 10 metrics, zero-denominator null handling, exact 3-factor gap closure, `MIN_SAMPLE=10`, refund analysis).
 - **Shell smoke** (`backend/tests/api_test.sh`): bash + curl + jq; covers auth/store/sys-user/role/permission/ip-ban list/rate/OSS-ticket reachability; asserts some error-code strings; uses **fixed data** (`TEST001`, `testadmin`, `test_role`), so dirty-DB reruns can collide; not run in CI.
-- **CI coverage gap**: CI unit step runs only `internal/client` + `internal/conf`, omits `internal/auth`, `internal/task`, `internal/service/ingest`, `internal/client/xhs`; smoke script is not run. No coverage thresholds/tooling.
-- **Known untested/unwired areas**: actual IP-ban behavior, media/OSS confirm flow, system-config CRUD, Open API/rate limiting, XHS HTTP/task endpoints, revenue/dashboard aggregation, webhook handling, mail, RSA password flow, refresh-token/device binding, real Redis adapters, seed/migration query paths.
+- **CI coverage gap**: smoke script is not run; no coverage thresholds/tooling; GORM store adapters (`ingest/store`, `revenue/store`) have compile/vet checks only without live DB unit tests.
+- **Known untested/unwired areas**: actual IP-ban behavior, media/OSS confirm flow, system-config CRUD, Open API/rate limiting (M4), XHS/revenue admin HTTP routes (M4), webhook handling, mail, RSA password flow, refresh-token/device binding, real Redis/GORM store adapters, seed/migration query paths.

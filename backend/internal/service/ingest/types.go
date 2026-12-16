@@ -69,11 +69,18 @@ type RefundReasonDim struct {
 	IsControllable bool
 }
 
-// OrderTimes holds key timestamps of an existing order needed when normalizing after-sales.
+// OrderTimes holds key timestamps of an existing order needed when normalizing after-sales and tracking DWS date shifts.
 type OrderTimes struct {
+	OrderTime   time.Time
 	PayTime     *time.Time
 	ConfirmTime *time.Time
 	ShippingFee decimal.Decimal
+}
+
+// RefundTimes holds key timestamps of an existing refund needed when tracking DWS date shifts.
+type RefundTimes struct {
+	RefundFinishTime *time.Time
+	ExtUpdatedAt     time.Time
 }
 
 // CheckpointRecord tracks the watermark and status for one (channel, seller, biz_type) pipeline.
@@ -202,6 +209,7 @@ type Repository interface {
 	UpsertOrderWithItems(ctx context.Context, order *NormalizedOrder) error
 	UpsertRefundWithItems(ctx context.Context, refund *NormalizedRefund) error
 	FindOrderTimesByExtID(ctx context.Context, channel, extOrderID string) (*OrderTimes, bool, error)
+	FindRefundTimesByExtID(ctx context.Context, channel, extRefundID string) (*RefundTimes, bool, error)
 	LookupSkuMappings(ctx context.Context, channel string, keys []SkuLookupKey) (map[SkuLookupKey]SkuDim, error)
 	LookupRefundReasonMapping(ctx context.Context, channel, extReasonID string) (*RefundReasonDim, error)
 }

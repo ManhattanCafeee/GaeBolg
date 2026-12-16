@@ -1,0 +1,800 @@
+package revenue
+
+import (
+	"context"
+	"time"
+
+	"github.com/shopspring/decimal"
+)
+
+// MetricKey identifies one of the 10 revenue & after-sales metrics (group: amount).
+type MetricKey string
+
+const (
+	MetricNetRevenue         MetricKey = "netRevenue"
+	MetricRevenue            MetricKey = "revenue"
+	MetricTargetRate         MetricKey = "targetRate"
+	MetricRefundAmount       MetricKey = "refundAmount"
+	MetricNetRefundRate      MetricKey = "netRefundRate"
+	MetricRefundOrders       MetricKey = "refundOrders"
+	MetricServiceFee         MetricKey = "serviceFee"
+	MetricGrossProfit        MetricKey = "grossProfit"
+	MetricDrawRepurchaseRate MetricKey = "drawRepurchaseRate"
+	MetricGapAttr            MetricKey = "gapAttr"
+)
+
+const (
+	StageAll    = "all"
+	StageBefore = "before"
+	StageAfter  = "after"
+
+	DimChannel  = "channel"
+	DimIP       = "ip"
+	DimCategory = "category"
+	DimModule   = "module"
+
+	ViewSummary = "summary"
+	ViewTrend   = "trend"
+
+	TimeBasisPaidTime  = "paid_time"
+	TimeBasisOrderTime = "order_time"
+
+	ChannelXHS         = "xhs"
+	ChannelDouyin      = "douyin"
+	ChannelPrivateSite = "private_site"
+
+	DefaultDimUnknown    = "未分类"
+	DefaultModuleUnknown = "小红书其他"
+	UnmappedProductKey   = "_unmapped_"
+	UnmappedProductName  = "未匹配商品"
+	OtherBucketLabel     = "其他"
+
+	DefaultMinSample = 10
+	DefaultTopN      = 8
+	MaxTopN          = 50
+	DefaultPageSize  = 20
+	MaxPageSize      = 200
+	MaxRangeDays     = 366
+)
+
+// Standard 7 refund reason labels matching db/dim_mapping.go and the prototype.
+const (
+	StdReasonDontWant     = "不想要了"
+	StdReasonQualityIssue = "商品质量问题"
+	StdReasonWrongMissing = "发错货 / 漏发"
+	StdReasonLogisticsDmg = "物流破损"
+	StdReasonSlowShipping = "发货太慢"
+	StdReasonCSNegotiated = "客服协商退款"
+	StdReasonOther        = "其他"
+)
+
+// AllMetricKeys preserves the canonical display order of the 10 group=amount metrics.
+var AllMetricKeys = []MetricKey{
+	MetricNetRevenue,
+	MetricRevenue,
+	MetricTargetRate,
+	MetricRefundAmount,
+	MetricNetRefundRate,
+	MetricRefundOrders,
+	MetricServiceFee,
+	MetricGrossProfit,
+	MetricDrawRepurchaseRate,
+	MetricGapAttr,
+}
+
+// DrawModules are mini-program lottery/draw business modules (Phase 2).
+var DrawModules = map[string]struct{}{
+	"一番赏": {},
+	"盲盒机": {},
+	"吃谷机": {},
+}
+
+// DefaultControllableReasons marks the 3 product/fulfillment controllable refund reasons.
+var DefaultControllableReasons = map[string]bool{
+	StdReasonQualityIssue: true,
+	StdReasonLogisticsDmg: true,
+	StdReasonWrongMissing: true,
+}
+
+// RefundDelayBandDef describes one of the 4 refund delay bands.
+type RefundDelayBandDef struct {
+	Band       int8
+	Label      string
+	ShortLabel string
+}
+
+// RefundDelayBandDefs defines the 4 ordered refund delay bands matching the prototype.
+var RefundDelayBandDefs = []RefundDelayBandDef{
+	{Band: 0, Label: "支付后 30 分钟内", ShortLabel: "≤30分钟"},
+	{Band: 1, Label: "支付后 30 分钟–1 小时", ShortLabel: "30分–1小时"},
+	{Band: 2, Label: "支付后 1–24 小时", ShortLabel: "1–24小时"},
+	{Band: 3, Label: "支付后 1–7 天", ShortLabel: "1–7天"},
+}
+
+// MetricDefinition stores static metadata and business rules for a metric.
+type MetricDefinition struct {
+	Key              MetricKey `json:"key"`
+	Name             string    `json:"name"`
+	Type             string    `json:"type"`      // sum | calc | ratio
+	Format           string    `json:"format"`    // money | percent | int
+	Direction        string    `json:"direction"` // positive | reverse | neutral
+	Core             bool      `json:"core"`
+	Additive         bool      `json:"additive"`
+	SupportsProducts bool      `json:"supports_products"`
+	AllowedDims      []string  `json:"allowed_dims"`
+	Formula          string    `json:"formula"`
+	Cycle            string    `json:"cycle"`
+	Source           string    `json:"source"`
+	Note             string    `json:"note"`
+}
+
+// MetricDefs maps each MetricKey to its business definition.
+var MetricDefs = map[MetricKey]MetricDefinition{
+	MetricNetRevenue: {
+		Key:              MetricNetRevenue,
+		Name:             "净营业额",
+		Type:             "calc",
+		Format:           "money",
+		Direction:        "positive",
+		Core:             true,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "营业额 − 退款金额；扣退款后的营收口径",
+		Cycle:            "查询时间区间累计",
+		Source:           "订单明细 + 退款流水派生",
+		Note:             "退款按退款完成日归期、不含运费退款",
+	},
+	MetricRevenue: {
+		Key:              MetricRevenue,
+		Name:             "营业额",
+		Type:             "sum",
+		Format:           "money",
+		Direction:        "positive",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "所选周期内成交订单的商品营业额合计（未扣退款，不含运费）",
+		Cycle:            "查询时间区间累计",
+		Source:           "各渠道订单明细",
+		Note:             "未扣退款，决策请优先看净营业额",
+	},
+	MetricTargetRate: {
+		Key:              MetricTargetRate,
+		Name:             "目标达成率",
+		Type:             "calc",
+		Format:           "percent",
+		Direction:        "positive",
+		Core:             true,
+		Additive:         false,
+		SupportsProducts: false,
+		AllowedDims:      []string{DimChannel},
+		Formula:          "净营业额 ÷ 本期目标；目标按「月 × 渠道」下发并按自然日折算到查询区间",
+		Cycle:            "查询时间区间计算",
+		Source:           "月度目标配置 + 净营业额",
+		Note:             "目标仅按「月 × 渠道」下发，不随品类 / IP / 模块变化",
+	},
+	MetricRefundAmount: {
+		Key:              MetricRefundAmount,
+		Name:             "退款金额",
+		Type:             "sum",
+		Format:           "money",
+		Direction:        "reverse",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "所选周期内实际退回买家的商品金额合计（不含运费退款）",
+		Cycle:            "查询时间区间累计",
+		Source:           "退款流水",
+		Note:             "按退款完成日归期；不含运费退款",
+	},
+	MetricNetRefundRate: {
+		Key:              MetricNetRefundRate,
+		Name:             "净退款率",
+		Type:             "ratio",
+		Format:           "percent",
+		Direction:        "reverse",
+		Core:             true,
+		Additive:         false,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "退款金额 ÷ 营业额；金额口径退款率，可跨周期 / 渠道比较",
+		Cycle:            "查询时间区间计算",
+		Source:           "订单明细 + 退款流水派生",
+		Note:             "分母为 0 时返回 null（无有效样本）；比率不可跨维度相加",
+	},
+	MetricRefundOrders: {
+		Key:              MetricRefundOrders,
+		Name:             "退款单数",
+		Type:             "sum",
+		Format:           "int",
+		Direction:        "reverse",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "所选周期内发生成功退款的关联订单去重笔数（含部分退款）",
+		Cycle:            "查询时间区间累计",
+		Source:           "退款流水",
+		Note:             "按退款完成日归期；跨品类比较请优先看净退款率",
+	},
+	MetricServiceFee: {
+		Key:              MetricServiceFee,
+		Name:             "平台服务费",
+		Type:             "calc",
+		Format:           "money",
+		Direction:        "reverse",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: false,
+		AllowedDims:      []string{DimChannel},
+		Formula:          "第三方平台净营业额 × 配置费率（小红书默认 6%）；自营小程序为 0",
+		Cycle:            "查询时间区间累计",
+		Source:           "按净营业额费率估算（Phase 1）",
+		Note:             "仅按渠道拆分，不做商品分摊；标记 estimated=true",
+	},
+	MetricGrossProfit: {
+		Key:              MetricGrossProfit,
+		Name:             "毛利",
+		Type:             "calc",
+		Format:           "money",
+		Direction:        "neutral",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "净营业额 − 净售出件数 × SKU 单位成本",
+		Cycle:            "查询时间区间累计",
+		Source:           "订单与退款明细 + SKU 成本映射",
+		Note:             "若查询范围内存在未维护单位成本的 SKU，返回 null 并标记 pending_definition=true",
+	},
+	MetricDrawRepurchaseRate: {
+		Key:              MetricDrawRepurchaseRate,
+		Name:             "抽赏复购率",
+		Type:             "ratio",
+		Format:           "percent",
+		Direction:        "positive",
+		Core:             false,
+		Additive:         false,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimIP, DimModule},
+		Formula:          "一番赏 / 盲盒机 / 吃谷机的复购订单数 ÷ 抽赏模块支付订单数",
+		Cycle:            "查询时间区间计算",
+		Source:           "企业私有网站（小程序）订单明细",
+		Note:             "仅适用于抽赏玩法模块（Phase 2）；纯小红书渠道返回 null（reason=no_draw_channel）",
+	},
+	MetricGapAttr: {
+		Key:              MetricGapAttr,
+		Name:             "缺口归因",
+		Type:             "calc",
+		Format:           "money",
+		Direction:        "reverse",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: false,
+		AllowedDims:      []string{DimChannel},
+		Formula:          "缺口 = 本期目标 − 净营业额 = 退款侵蚀 + 单量效应 + 客单价效应",
+		Cycle:            "查询时间区间计算",
+		Source:           "月度目标 × 订单表 × 退款流水",
+		Note:             "正数=缺口，负数=超额；三因素相加严格等于缺口",
+	},
+}
+
+// IsValidMetric checks whether key is one of the 10 supported revenue & after-sales metrics.
+func IsValidMetric(key MetricKey) bool {
+	_, ok := MetricDefs[key]
+	return ok
+}
+
+// EngineConfig configures revenue aggregation and DWS building rules.
+type EngineConfig struct {
+	RevenueTimeBasis string                     // "paid_time" (default) or "order_time"
+	ServiceFeeRates  map[string]decimal.Decimal // per-channel fee rate overrides
+	DefaultFeeRate   decimal.Decimal            // fallback fee rate for third-party channels (default 0.06)
+	Location         *time.Location             // defaults to Asia/Shanghai
+}
+
+// DefaultEngineConfig returns Phase 1 default settings (paid_time basis, 6% XHS service fee).
+func DefaultEngineConfig() EngineConfig {
+	rate := decimal.RequireFromString("0.06")
+	return EngineConfig{
+		RevenueTimeBasis: TimeBasisPaidTime,
+		ServiceFeeRates: map[string]decimal.Decimal{
+			ChannelXHS:         rate,
+			ChannelDouyin:      rate,
+			ChannelPrivateSite: decimal.Zero,
+			"小程序":              decimal.Zero,
+		},
+		DefaultFeeRate: rate,
+		Location:       ShanghaiLocation(),
+	}
+}
+
+func (c EngineConfig) timeBasis() string {
+	if c.RevenueTimeBasis == TimeBasisOrderTime {
+		return TimeBasisOrderTime
+	}
+	return TimeBasisPaidTime
+}
+
+func (c EngineConfig) loc() *time.Location {
+	if c.Location != nil {
+		return c.Location
+	}
+	return ShanghaiLocation()
+}
+
+// FeeRateForChannel returns the estimated service fee rate for a channel.
+func (c EngineConfig) FeeRateForChannel(channel string) decimal.Decimal {
+	if c.ServiceFeeRates != nil {
+		if r, ok := c.ServiceFeeRates[channel]; ok {
+			return r
+		}
+	}
+	if channel == ChannelPrivateSite || channel == "小程序" {
+		return decimal.Zero
+	}
+	if !c.DefaultFeeRate.IsZero() {
+		return c.DefaultFeeRate
+	}
+	return decimal.RequireFromString("0.06")
+}
+
+// Filter captures common query parameters shared by all revenue aggregation endpoints.
+type Filter struct {
+	StartDate    string   `json:"start_date"`
+	EndDate      string   `json:"end_date"`
+	CompareStart string   `json:"compare_start,omitempty"`
+	CompareEnd   string   `json:"compare_end,omitempty"`
+	Stage        string   `json:"stage,omitempty"` // all | before | after
+	Channels     []string `json:"channels,omitempty"`
+	Modules      []string `json:"modules,omitempty"`
+	IPs          []string `json:"ips,omitempty"`
+	Categories   []string `json:"categories,omitempty"`
+}
+
+// ResolvedFilter is a validated, normalized Filter with expanded date lists.
+type ResolvedFilter struct {
+	StartDate    string
+	EndDate      string
+	CompareStart string
+	CompareEnd   string
+	CurrentDates []string
+	CompareDates []string
+	LengthDiff   bool
+	Stage        string
+	Channels     []string
+	Modules      []string
+	IPs          []string
+	Categories   []string
+}
+
+// DateWindow returns a sub-window query descriptor.
+type DateWindow struct {
+	StartDate string `json:"start_date"`
+	EndDate   string `json:"end_date"`
+	Days      int    `json:"days"`
+}
+
+// --- Summary DTOs ---
+
+type SummaryOut struct {
+	Period         DateWindow   `json:"period"`
+	ComparePeriod  DateWindow   `json:"compare_period"`
+	LengthMismatch bool         `json:"length_mismatch"`
+	Stage          string       `json:"stage"`
+	Metrics        []MetricCard `json:"metrics"`
+}
+
+type MetricCard struct {
+	Key               MetricKey        `json:"key"`
+	Value             *decimal.Decimal `json:"value" swaggertype:"string"`
+	PrevValue         *decimal.Decimal `json:"prev_value" swaggertype:"string"`
+	Delta             *decimal.Decimal `json:"delta" swaggertype:"string"`
+	ChangeRate        *decimal.Decimal `json:"change_rate" swaggertype:"string"`
+	PPChange          *decimal.Decimal `json:"pp_change,omitempty" swaggertype:"string"`
+	GapChangeMode     string           `json:"gap_change_mode,omitempty"`
+	HasSample         bool             `json:"has_sample"`
+	PrevHasSample     bool             `json:"prev_has_sample"`
+	Estimated         bool             `json:"estimated,omitempty"`
+	PendingDefinition bool             `json:"pending_definition,omitempty"`
+	Reason            string           `json:"reason,omitempty"`
+	TargetRateHint    *decimal.Decimal `json:"target_rate_hint,omitempty" swaggertype:"string"`
+	Definition        MetricDefinition `json:"definition"`
+}
+
+// --- Trend DTOs ---
+
+type TrendOut struct {
+	Metric          MetricKey        `json:"metric"`
+	Period          DateWindow       `json:"period"`
+	ComparePeriod   DateWindow       `json:"compare_period"`
+	DayIndexAligned bool             `json:"day_index_aligned"`
+	Cumulative      bool             `json:"cumulative"`
+	Estimated       bool             `json:"estimated,omitempty"`
+	PendingDef      bool             `json:"pending_definition,omitempty"`
+	Reason          string           `json:"reason,omitempty"`
+	Current         []TrendPoint     `json:"current"`
+	Compare         []TrendPoint     `json:"compare"`
+	Definition      MetricDefinition `json:"definition"`
+}
+
+type TrendPoint struct {
+	DayIndex  int              `json:"day_index"`
+	Date      string           `json:"date"`
+	Value     *decimal.Decimal `json:"value" swaggertype:"string"`
+	HasSample bool             `json:"has_sample"`
+}
+
+// --- Breakdown DTOs ---
+
+type BreakdownRequest struct {
+	Metric MetricKey
+	Dim    string // channel | ip | category | module
+	View   string // summary | trend
+	TopN   int
+}
+
+type BreakdownOut struct {
+	Metric        MetricKey              `json:"metric"`
+	Dim           string                 `json:"dim"`
+	View          string                 `json:"view"`
+	Supported     bool                   `json:"supported"`
+	SupportedDims []string               `json:"supported_dims"`
+	Additive      bool                   `json:"additive"`
+	Reason        string                 `json:"reason,omitempty"`
+	Total         *decimal.Decimal       `json:"total,omitempty" swaggertype:"string"`
+	PrevTotal     *decimal.Decimal       `json:"prev_total,omitempty" swaggertype:"string"`
+	Items         []BreakdownItem        `json:"items,omitempty"`
+	Series        []BreakdownTrendSeries `json:"series,omitempty"`
+}
+
+type BreakdownItem struct {
+	Name          string           `json:"name"`
+	Value         *decimal.Decimal `json:"value" swaggertype:"string"`
+	PrevValue     *decimal.Decimal `json:"prev_value" swaggertype:"string"`
+	Delta         *decimal.Decimal `json:"delta" swaggertype:"string"`
+	ChangeRate    *decimal.Decimal `json:"change_rate,omitempty" swaggertype:"string"`
+	PPChange      *decimal.Decimal `json:"pp_change,omitempty" swaggertype:"string"`
+	Share         *decimal.Decimal `json:"share,omitempty" swaggertype:"string"`
+	PrevShare     *decimal.Decimal `json:"prev_share,omitempty" swaggertype:"string"`
+	SharePPChange *decimal.Decimal `json:"share_pp_change,omitempty" swaggertype:"string"`
+	SampleSize    int              `json:"sample_size,omitempty"`
+	HasSample     bool             `json:"has_sample"`
+}
+
+type BreakdownTrendSeries struct {
+	Name   string       `json:"name"`
+	Points []TrendPoint `json:"points"`
+}
+
+// --- Products DTOs ---
+
+type ProductsRequest struct {
+	Metric    MetricKey
+	Keyword   string
+	MinSample *int // nil -> DefaultMinSample for ratio metrics, 0 for non-ratio
+	Page      int
+	PageSize  int
+}
+
+type ProductsOut struct {
+	Metric          MetricKey     `json:"metric"`
+	Supported       bool          `json:"supported"`
+	Reason          string        `json:"reason,omitempty"`
+	MinSample       int           `json:"min_sample"`
+	Total           int           `json:"total"`
+	TotalUnfiltered int           `json:"total_unfiltered"`
+	Page            int           `json:"page"`
+	PageSize        int           `json:"page_size"`
+	Items           []ProductItem `json:"items"`
+}
+
+type ProductItem struct {
+	ProductKey   string           `json:"product_key"`
+	ProductName  string           `json:"product_name"`
+	IP           string           `json:"ip"`
+	Category     string           `json:"category"`
+	Value        *decimal.Decimal `json:"value" swaggertype:"string"`
+	PrevValue    *decimal.Decimal `json:"prev_value" swaggertype:"string"`
+	Delta        *decimal.Decimal `json:"delta" swaggertype:"string"`
+	ChangeRate   *decimal.Decimal `json:"change_rate,omitempty" swaggertype:"string"`
+	PPChange     *decimal.Decimal `json:"pp_change,omitempty" swaggertype:"string"`
+	PaidOrders   int              `json:"paid_orders"`
+	UnitsSold    int              `json:"units_sold"`
+	Revenue      decimal.Decimal  `json:"revenue" swaggertype:"string"`
+	RefundOrders int              `json:"refund_orders"`
+	RefundAmount decimal.Decimal  `json:"refund_amount" swaggertype:"string"`
+	SampleSize   int              `json:"sample_size"`
+	HasSample    bool             `json:"has_sample"`
+}
+
+// --- Refund Analysis DTOs ---
+
+type RefundAnalysisOut struct {
+	Metric      MetricKey             `json:"metric"`
+	Period      DateWindow            `json:"period"`
+	Overview    RefundOverview        `json:"overview"`
+	DelayBands  []RefundDelayBandItem `json:"delay_bands"`
+	UnknownBand *RefundDelayBandItem  `json:"unknown_band,omitempty"`
+	Reasons     []RefundReasonItem    `json:"reasons"`
+}
+
+type RefundOverview struct {
+	RefundOrders        int                       `json:"refund_orders"`
+	RefundRecords       int                       `json:"refund_records"`
+	PaidOrders          int                       `json:"paid_orders"`
+	RefundOrderRate     *decimal.Decimal          `json:"refund_order_rate" swaggertype:"string"`
+	RefundAmount        decimal.Decimal           `json:"refund_amount" swaggertype:"string"`
+	Revenue             decimal.Decimal           `json:"revenue" swaggertype:"string"`
+	NetRefundRate       *decimal.Decimal          `json:"net_refund_rate" swaggertype:"string"`
+	TopReason           *RefundTopReason          `json:"top_reason,omitempty"`
+	ControllableSummary RefundControllableSummary `json:"controllable_summary"`
+}
+
+type RefundTopReason struct {
+	Reason       string          `json:"reason"`
+	RefundOrders int             `json:"refund_orders"`
+	OrderShare   decimal.Decimal `json:"order_share" swaggertype:"string"`
+	RefundAmount decimal.Decimal `json:"refund_amount" swaggertype:"string"`
+	AmountShare  decimal.Decimal `json:"amount_share" swaggertype:"string"`
+}
+
+type RefundControllableSummary struct {
+	RefundOrders int             `json:"refund_orders"`
+	OrderShare   decimal.Decimal `json:"order_share" swaggertype:"string"`
+	RefundAmount decimal.Decimal `json:"refund_amount" swaggertype:"string"`
+	AmountShare  decimal.Decimal `json:"amount_share" swaggertype:"string"`
+}
+
+type RefundDelayBandItem struct {
+	Band            int8             `json:"band"`
+	Label           string           `json:"label"`
+	ShortLabel      string           `json:"short_label"`
+	RefundOrders    int              `json:"refund_orders"`
+	OrderShare      decimal.Decimal  `json:"order_share" swaggertype:"string"`
+	RefundAmount    decimal.Decimal  `json:"refund_amount" swaggertype:"string"`
+	AmountShare     decimal.Decimal  `json:"amount_share" swaggertype:"string"`
+	NetRefundRatePP *decimal.Decimal `json:"net_refund_rate_pp" swaggertype:"string"`
+}
+
+type RefundReasonItem struct {
+	StdReason       string           `json:"std_reason"`
+	IsControllable  bool             `json:"is_controllable"`
+	RefundOrders    int              `json:"refund_orders"`
+	RefundRecords   int              `json:"refund_records"`
+	OrderShare      decimal.Decimal  `json:"order_share" swaggertype:"string"`
+	RefundAmount    decimal.Decimal  `json:"refund_amount" swaggertype:"string"`
+	AmountShare     decimal.Decimal  `json:"amount_share" swaggertype:"string"`
+	NetRefundRatePP *decimal.Decimal `json:"net_refund_rate_pp" swaggertype:"string"`
+	AvgRefundAmount decimal.Decimal  `json:"avg_refund_amount" swaggertype:"string"`
+}
+
+// --- Target & Gap Attribution DTOs ---
+
+type TargetGapOut struct {
+	Period         DateWindow          `json:"period"`
+	ComparePeriod  DateWindow          `json:"compare_period"`
+	HasTarget      bool                `json:"has_target"`
+	Reason         string              `json:"reason,omitempty"`
+	TargetMeta     TargetMeta          `json:"target_meta"`
+	ChannelTargets []ChannelTargetItem `json:"channel_targets"`
+	TotalTarget    *ChannelTargetItem  `json:"total_target,omitempty"`
+	MonthlyRates   []MonthlyRateSeries `json:"monthly_rates"`
+	GapAttribution *GapAttributionOut  `json:"gap_attribution,omitempty"`
+}
+
+type TargetMeta struct {
+	Sources      []string   `json:"sources"`
+	PlanNames    []string   `json:"plan_names"`
+	LastSyncedAt *time.Time `json:"last_synced_at,omitempty"`
+	MinMonth     string     `json:"min_month,omitempty"`
+	MaxMonth     string     `json:"max_month,omitempty"`
+}
+
+type ChannelTargetItem struct {
+	Channel          string           `json:"channel"`
+	TargetAmount     decimal.Decimal  `json:"target_amount" swaggertype:"string"`
+	DailyTarget      decimal.Decimal  `json:"daily_target" swaggertype:"string"`
+	TargetShareOfAll decimal.Decimal  `json:"target_share_of_all" swaggertype:"string"`
+	NetRevenue       decimal.Decimal  `json:"net_revenue" swaggertype:"string"`
+	DailyNetRevenue  decimal.Decimal  `json:"daily_net_revenue" swaggertype:"string"`
+	TargetRate       *decimal.Decimal `json:"target_rate" swaggertype:"string"`
+	VarianceAmount   decimal.Decimal  `json:"variance_amount" swaggertype:"string"`  // net - target (+ surplus, - shortfall)
+	ShortfallAmount  decimal.Decimal  `json:"shortfall_amount" swaggertype:"string"` // target - net (+ shortfall, - surplus)
+	Status           string           `json:"status"`                                // achieved | warning | behind | no_target
+}
+
+type MonthlyRateSeries struct {
+	Channel string             `json:"channel"` // channel name or "total"
+	Points  []MonthlyRatePoint `json:"points"`
+}
+
+type MonthlyRatePoint struct {
+	Month        string           `json:"month"`
+	TargetAmount decimal.Decimal  `json:"target_amount" swaggertype:"string"`
+	NetRevenue   decimal.Decimal  `json:"net_revenue" swaggertype:"string"`
+	TargetRate   *decimal.Decimal `json:"target_rate" swaggertype:"string"`
+}
+
+type GapAttributionOut struct {
+	Overall   GapDecomposition          `json:"overall"`
+	ByChannel []ChannelGapDecomposition `json:"by_channel"`
+}
+
+type GapDecomposition struct {
+	TargetAmount       decimal.Decimal  `json:"target_amount" swaggertype:"string"`
+	Revenue            decimal.Decimal  `json:"revenue" swaggertype:"string"`
+	RefundAmount       decimal.Decimal  `json:"refund_amount" swaggertype:"string"`
+	NetRevenue         decimal.Decimal  `json:"net_revenue" swaggertype:"string"`
+	PaidOrders         int              `json:"paid_orders"`
+	CurrentAOV         decimal.Decimal  `json:"current_aov" swaggertype:"string"`
+	BaselineAOV        decimal.Decimal  `json:"baseline_aov" swaggertype:"string"`
+	NeededOrders       int              `json:"needed_orders"`
+	Gap                decimal.Decimal  `json:"gap" swaggertype:"string"`
+	RefundErosion      decimal.Decimal  `json:"refund_erosion" swaggertype:"string"`
+	VolumeEffect       decimal.Decimal  `json:"volume_effect" swaggertype:"string"`
+	AOVEffect          decimal.Decimal  `json:"aov_effect" swaggertype:"string"`
+	RefundErosionShare *decimal.Decimal `json:"refund_erosion_share,omitempty" swaggertype:"string"`
+	NoRefundTargetRate *decimal.Decimal `json:"no_refund_target_rate,omitempty" swaggertype:"string"`
+	ExtraOrdersToClose int              `json:"extra_orders_to_close"`
+	PrimaryDriver      string           `json:"primary_driver"`
+}
+
+type ChannelGapDecomposition struct {
+	Channel string `json:"channel"`
+	GapDecomposition
+}
+
+// --- Filters Metadata DTO ---
+
+type FiltersOut struct {
+	Channels   []string `json:"channels"`
+	Modules    []string `json:"modules"`
+	IPs        []string `json:"ips"`
+	Categories []string `json:"categories"`
+	Stages     []string `json:"stages"`
+	MinDate    string   `json:"min_date"`
+	MaxDate    string   `json:"max_date"`
+}
+
+// --- Persistence / Repository Transfer Models (decoupled from internal/db) ---
+
+// DwsRow mirrors one row of dws_revenue_daily.
+type DwsRow struct {
+	BizDate       string
+	Channel       string
+	Stage         string
+	Module        string
+	IP            string
+	Category      string
+	ProductKey    string
+	ProductName   string
+	PaidOrders    int
+	UnitsSold     int
+	Revenue       decimal.Decimal
+	RefundOrders  int
+	RefundUnits   int
+	RefundAmount  decimal.Decimal
+	GrossProfit   *decimal.Decimal
+	ServiceFeeEst decimal.Decimal
+}
+
+// SkuCostKey uniquely identifies a SKU cost entry within a channel.
+type SkuCostKey struct {
+	ExtItemID  string
+	ExtSkuCode string
+}
+
+// FactOrderSnapshot holds order header + lines needed to build dws_revenue_daily.
+type FactOrderSnapshot struct {
+	Channel     string
+	ExtOrderID  string
+	Module      string
+	Stage       string
+	OrderTime   time.Time
+	PayTime     *time.Time
+	GoodsAmount decimal.Decimal
+	IsPaid      bool
+	Items       []FactOrderItemSnapshot
+}
+
+type FactOrderItemSnapshot struct {
+	ExtItemID        string
+	ExtSkuCode       string
+	ProductName      string
+	IP               string
+	Category         string
+	Quantity         int
+	PaidAmount       decimal.Decimal
+	UnitCostSnapshot *decimal.Decimal
+}
+
+// FactRefundSnapshot holds refund header + lines + parent module needed to build dws_revenue_daily.
+type FactRefundSnapshot struct {
+	Channel           string
+	ExtRefundID       string
+	ExtOrderID        string
+	Module            string // joined from parent fact_orders.module
+	Stage             string
+	IsRefunded        bool
+	RefundFinishTime  *time.Time
+	ExtUpdatedAt      time.Time
+	RefundGoodsAmount decimal.Decimal
+	Items             []FactRefundItemSnapshot
+}
+
+type FactRefundItemSnapshot struct {
+	ExtItemID    string
+	ExtSkuCode   string
+	ProductName  string
+	IP           string
+	Category     string
+	RefundedQty  int
+	RefundAmount decimal.Decimal
+}
+
+// MonthlyTargetRow mirrors one row of monthly_targets.
+type MonthlyTargetRow struct {
+	Month        string
+	Channel      string
+	TargetAmount decimal.Decimal
+	PlanName     string
+	Source       string
+	SyncedAt     *time.Time
+}
+
+// RefundAnalysisFactRow represents one filtered refund record (or filtered item slice) for refund-analysis.
+type RefundAnalysisFactRow struct {
+	Channel           string
+	ExtRefundID       string
+	ExtOrderID        string
+	DelayBand         int8
+	StdReason         string
+	IsControllable    bool
+	RefundGoodsAmount decimal.Decimal
+}
+
+// DwsQuery specifies filter criteria for reading dws_revenue_daily.
+type DwsQuery struct {
+	StartDate  string
+	EndDate    string
+	Stage      string
+	Channels   []string
+	Modules    []string
+	IPs        []string
+	Categories []string
+}
+
+// CountQuery specifies filter and optional grouping for exact distinct order/refund counting.
+type CountQuery struct {
+	StartDate        string
+	EndDate          string
+	Stage            string
+	Channels         []string
+	Modules          []string
+	IPs              []string
+	Categories       []string
+	RevenueTimeBasis string
+	GroupBy          string // "" (total) | "date" | "channel" | "module" | "ip" | "category"
+}
+
+// DwsRepository abstracts DWD reads and atomic DWS writes for DwsRebuilder.
+type DwsRepository interface {
+	LoadOrdersForDates(ctx context.Context, channel string, startDate, endDate, timeBasis string) ([]FactOrderSnapshot, error)
+	LoadRefundsForDates(ctx context.Context, channel string, startDate, endDate string) ([]FactRefundSnapshot, error)
+	LoadSkuUnitCosts(ctx context.Context, channel string) (map[SkuCostKey]decimal.Decimal, error)
+	ReplaceDwsForDates(ctx context.Context, channel string, dates []string, rows []DwsRow) error
+}
+
+// Repository abstracts read queries required by Engine.
+type Repository interface {
+	ListDwsRows(ctx context.Context, q DwsQuery) ([]DwsRow, error)
+	CountPaidOrders(ctx context.Context, q CountQuery) (map[string]int, error)
+	CountRefundOrders(ctx context.Context, q CountQuery) (map[string]int, error)
+	ListRefundAnalysisRows(ctx context.Context, q DwsQuery) ([]RefundAnalysisFactRow, error)
+	ListMonthlyTargets(ctx context.Context, fromMonth, toMonth string, channels []string) ([]MonthlyTargetRow, error)
+	GetFilterOptions(ctx context.Context, allowedChannels []string) (*FiltersOut, error)
+}

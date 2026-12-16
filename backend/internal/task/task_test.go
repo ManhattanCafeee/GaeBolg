@@ -13,12 +13,16 @@ func TestSyncGuardsAndErrors(t *testing.T) {
 	origFrom := conf.Flag.SyncFrom
 	origTo := conf.Flag.SyncTo
 	origEnabled := conf.App.XHSEnabled
+	origBasis := conf.App.XHSRevenueTimeBasis
+	origRate := conf.App.XHSServiceFeeRate
 	t.Cleanup(func() {
 		conf.Flag.SyncTarget = origTarget
 		conf.Flag.SyncMode = origMode
 		conf.Flag.SyncFrom = origFrom
 		conf.Flag.SyncTo = origTo
 		conf.App.XHSEnabled = origEnabled
+		conf.App.XHSRevenueTimeBasis = origBasis
+		conf.App.XHSServiceFeeRate = origRate
 	})
 
 	t.Run("unknown sync target returns error", func(t *testing.T) {
@@ -54,6 +58,59 @@ func TestSyncGuardsAndErrors(t *testing.T) {
 		err := Sync()
 		if err == nil || !strings.Contains(err.Error(), "invalid -sync-from") {
 			t.Fatalf("expected invalid -sync-from error, got: %v", err)
+		}
+	})
+
+	t.Run("dws target rejects partial date flags", func(t *testing.T) {
+		conf.Flag.SyncTarget = "dws"
+		conf.Flag.SyncFrom = "2026-12-01"
+		conf.Flag.SyncTo = ""
+		err := Sync()
+		if err == nil || !strings.Contains(err.Error(), "must be provided together") {
+			t.Fatalf("expected partial date error, got: %v", err)
+		}
+	})
+
+	t.Run("dws target rejects invalid date format", func(t *testing.T) {
+		conf.Flag.SyncTarget = "dws"
+		conf.Flag.SyncFrom = "not-a-date"
+		conf.Flag.SyncTo = "2026-12-01"
+		err := Sync()
+		if err == nil || !strings.Contains(err.Error(), "invalid -sync-from") {
+			t.Fatalf("expected invalid -sync-from error, got: %v", err)
+		}
+	})
+
+	t.Run("dws target rejects reversed date range", func(t *testing.T) {
+		conf.App.XHSRevenueTimeBasis = "paid_time"
+		conf.App.XHSServiceFeeRate = "0.06"
+		conf.Flag.SyncTarget = "dws"
+		conf.Flag.SyncFrom = "2026-12-10"
+		conf.Flag.SyncTo = "2026-12-01"
+		err := Sync()
+		if err == nil || !strings.Contains(err.Error(), "invalid dws rebuild range") {
+			t.Fatalf("expected reversed range error, got: %v", err)
+		}
+	})
+
+	t.Run("dws target rejects invalid revenue config even when xhs.enabled=false", func(t *testing.T) {
+		conf.App.XHSEnabled = false
+		conf.Flag.SyncTarget = "dws"
+		conf.Flag.SyncFrom = "2026-12-01"
+		conf.Flag.SyncTo = "2026-12-02"
+
+		conf.App.XHSRevenueTimeBasis = "bad_basis"
+		conf.App.XHSServiceFeeRate = "0.06"
+		if err := Sync(); err == nil || !strings.Contains(err.Error(), "revenue_time_basis") {
+			t.Fatalf("expected invalid revenue_time_basis error, got: %v", err)
+		}
+
+		conf.App.XHSRevenueTimeBasis = "paid_time"
+		for _, badRate := range []string{"1.5", "-0.1", "abc"} {
+			conf.App.XHSServiceFeeRate = badRate
+			if err := Sync(); err == nil || !strings.Contains(err.Error(), "service_fee_rate") {
+				t.Fatalf("rate=%q: expected invalid service_fee_rate error, got: %v", badRate, err)
+			}
 		}
 	})
 }

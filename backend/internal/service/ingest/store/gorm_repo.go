@@ -233,7 +233,7 @@ func (r *GormRepository) UpsertRefundWithItems(ctx context.Context, refund *inge
 func (r *GormRepository) FindOrderTimesByExtID(ctx context.Context, channel, extOrderID string) (*ingest.OrderTimes, bool, error) {
 	var row db.FactOrder
 	err := r.tx.WithContext(ctx).
-		Select("pay_time, confirm_time, shipping_fee").
+		Select("order_time, pay_time, confirm_time, shipping_fee").
 		Where("channel = ? AND ext_order_id = ?", channel, extOrderID).
 		First(&row).Error
 	if err != nil {
@@ -243,9 +243,28 @@ func (r *GormRepository) FindOrderTimesByExtID(ctx context.Context, channel, ext
 		return nil, false, err
 	}
 	return &ingest.OrderTimes{
+		OrderTime:   row.OrderTime,
 		PayTime:     row.PayTime,
 		ConfirmTime: row.ConfirmTime,
 		ShippingFee: row.ShippingFee,
+	}, true, nil
+}
+
+func (r *GormRepository) FindRefundTimesByExtID(ctx context.Context, channel, extRefundID string) (*ingest.RefundTimes, bool, error) {
+	var row db.FactRefund
+	err := r.tx.WithContext(ctx).
+		Select("refund_finish_time, ext_updated_at").
+		Where("channel = ? AND ext_refund_id = ?", channel, extRefundID).
+		First(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return &ingest.RefundTimes{
+		RefundFinishTime: row.RefundFinishTime,
+		ExtUpdatedAt:     row.ExtUpdatedAt,
 	}, true, nil
 }
 
