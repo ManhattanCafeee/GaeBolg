@@ -26,16 +26,29 @@ func Sync() error {
 			return fmt.Errorf("xhs sync requested but xhs.enabled is false")
 		}
 		return SyncXHSFromFlags()
+	case "private_site":
+		if !conf.App.PrivateSiteEnabled {
+			return fmt.Errorf("private_site sync requested but private_site.enabled is false")
+		}
+		return SyncPrivateSiteFromFlags()
 	case "dws":
 		return RebuildDWSFromFlags()
 	case "all":
 		Rate()
+		var firstErr error
 		if conf.App.XHSEnabled {
-			return SyncXHSFromFlags()
+			if err := SyncXHSFromFlags(); err != nil && firstErr == nil {
+				firstErr = err
+			}
 		}
-		return nil
+		if conf.App.PrivateSiteEnabled {
+			if err := SyncPrivateSiteFromFlags(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		return firstErr
 	default:
-		return fmt.Errorf("unknown -sync-target %q (want all | rate | xhs | dws)", target)
+		return fmt.Errorf("unknown -sync-target %q (want all | rate | xhs | private_site | dws)", target)
 	}
 }
 
@@ -49,6 +62,12 @@ func Setup() {
 		schedule.AddFunc("0 */6 * * * ?", XHSIncrementalSync)
 		// Daily T-1..T-7 backfill reconciliation at 02:15 local time.
 		schedule.AddFunc("0 15 2 * * ?", XHSReconcileSync)
+	}
+	if conf.App.PrivateSiteEnabled {
+		// Incremental order & after-sale sync every 6 minutes.
+		schedule.AddFunc("0 */6 * * * ?", PrivateSiteIncrementalSync)
+		// Daily T-1..T-7 backfill reconciliation at 02:25 local time (staggered after XHS).
+		schedule.AddFunc("0 25 2 * * ?", PrivateSiteReconcileSync)
 	}
 	schedule.Start()
 }

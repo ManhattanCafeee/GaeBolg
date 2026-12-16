@@ -150,9 +150,13 @@ func RevenueEngineConfig() (revenue.EngineConfig, error) {
 	return cfg, nil
 }
 
-// RebuildXHSDWSDates incrementally rebuilds dws_revenue_daily for the specified YYYY-MM-DD calendar dates,
+// RebuildChannelDWSDates incrementally rebuilds dws_revenue_daily for channel and the specified YYYY-MM-DD dates,
 // guarded by a channel-scoped Redis distributed lock when Redis is initialized.
-func RebuildXHSDWSDates(ctx context.Context, dates []string) (int, error) {
+func RebuildChannelDWSDates(ctx context.Context, channel string, dates []string) (int, error) {
+	ch := strings.TrimSpace(channel)
+	if ch == "" {
+		return 0, fmt.Errorf("channel is required for DWS rebuild")
+	}
 	if len(dates) == 0 {
 		return 0, nil
 	}
@@ -165,7 +169,7 @@ func RebuildXHSDWSDates(ctx context.Context, dates []string) (int, error) {
 	}
 	if db.Rx != nil {
 		locker := store.NewRedisLocker(db.Rx)
-		lockKey := dwsRebuildLockKeyPrefix + db.ChannelXHS
+		lockKey := dwsRebuildLockKeyPrefix + ch
 		unlock, acquired, lerr := locker.TryLock(ctx, lockKey, dwsRebuildLockTTL)
 		if lerr != nil {
 			return 0, fmt.Errorf("acquire dws rebuild lock %s: %w", lockKey, lerr)
@@ -179,28 +183,49 @@ func RebuildXHSDWSDates(ctx context.Context, dates []string) (int, error) {
 	}
 
 	rebuilder := revenue.NewDwsRebuilder(revstore.NewGormRepository(db.Tx), cfg)
-	rows, err := rebuilder.RebuildDates(ctx, db.ChannelXHS, dates)
+	rows, err := rebuilder.RebuildDates(ctx, ch, dates)
 	if err != nil {
 		return rows, err
 	}
-	log.Infof("[task][dws] rebuilt %d rows for channel=%s dates=%d", rows, db.ChannelXHS, len(dates))
+	log.Infof("[task][dws] rebuilt %d rows for channel=%s dates=%d", rows, ch, len(dates))
 	return rows, nil
 }
 
-// RebuildXHSDWSRange rebuilds dws_revenue_daily across inclusive [startDate, endDate] (YYYY-MM-DD).
-func RebuildXHSDWSRange(ctx context.Context, startDate, endDate string) (int, error) {
+// RebuildChannelDWSRange rebuilds dws_revenue_daily for channel across inclusive [startDate, endDate] (YYYY-MM-DD).
+func RebuildChannelDWSRange(ctx context.Context, channel, startDate, endDate string) (int, error) {
 	dates, err := revenue.DateRange(startDate, endDate)
 	if err != nil {
 		return 0, err
 	}
-	return RebuildXHSDWSDates(ctx, dates)
+	return RebuildChannelDWSDates(ctx, channel, dates)
 }
 
-// RebuildDWSFromFlags dispatches CLI -sync -sync-target=dws using -sync-from / -sync-to (defaults to last 7 days).
+// RebuildXHSDWSDates incrementally rebuilds dws_revenue_daily for channel="xhs".
+func RebuildXHSDWSDates(ctx context.Context, dates []string) (int, error) {
+	return RebuildChannelDWSDates(ctx, db.ChannelXHS, dates)
+}
+
+// RebuildXHSDWSRange rebuilds dws_revenue_daily for channel="xhs" across inclusive [startDate, endDate].
+func RebuildXHSDWSRange(ctx context.Context, startDate, endDate string) (int, error) {
+	return RebuildChannelDWSRange(ctx, db.ChannelXHS, startDate, endDate)
+}
+
+// RebuildDWSFromFlags dispatches CLI -sync -sync-target=dws using -sync-channel / -sync-from / -sync-to.
 func RebuildDWSFromFlags() error {
 	if _, err := RevenueEngineConfig(); err != nil {
 		return err
 	}
+	chFlag := strings.ToLower(strings.TrimSpace(conf.Flag.SyncChannel))
+	var channels []string
+	switch chFlag {
+	case "", "all":
+		channels = []string{db.ChannelXHS, db.ChannelPrivateSite}
+	case db.ChannelXHS, db.ChannelPrivateSite:
+		channels = []string{chFlag}
+	default:
+		return fmt.Errorf("unsupported -sync-channel %q (want all | xhs | private_site)", conf.Flag.SyncChannel)
+	}
+
 	fromRaw := strings.TrimSpace(conf.Flag.SyncFrom)
 	toRaw := strings.TrimSpace(conf.Flag.SyncTo)
 
@@ -231,8 +256,12 @@ func RebuildDWSFromFlags() error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), dwsRebuildTimeout)
 	defer cancel()
-	_, err := RebuildXHSDWSRange(ctx, startDate, endDate)
-	return err
+	for _, ch := range channels {
+		if _, err := RebuildChannelDWSRange(ctx, ch, startDate, endDate); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RunXHSIncremental runs incremental sync for sellerID (or all active XHS shops when sellerID is empty).
@@ -361,6 +390,10 @@ func addDatesToSet(dst map[string]struct{}, dates []string) {
 }
 
 func rebuildAffectedDWSBestEffort(affected map[string]struct{}) {
+	rebuildAffectedDWSForChannelBestEffort(db.ChannelXHS, affected)
+}
+
+func rebuildAffectedDWSForChannelBestEffort(channel string, affected map[string]struct{}) {
 	if len(affected) == 0 {
 		return
 	}
@@ -371,8 +404,8 @@ func rebuildAffectedDWSBestEffort(affected map[string]struct{}) {
 	sort.Strings(dates)
 	ctx, cancel := context.WithTimeout(context.Background(), dwsRebuildTimeout)
 	defer cancel()
-	if _, err := RebuildXHSDWSDates(ctx, dates); err != nil {
-		log.Errorf("[task][dws] incremental rebuild failed for %d dates: %v", len(dates), err)
+	if _, err := RebuildChannelDWSDates(ctx, channel, dates); err != nil {
+		log.Errorf("[task][dws] incremental rebuild failed for channel=%s dates=%d: %v", channel, len(dates), err)
 	}
 }
 

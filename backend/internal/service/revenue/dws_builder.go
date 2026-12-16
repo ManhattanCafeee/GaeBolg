@@ -95,17 +95,18 @@ type dwsBucketKey struct {
 }
 
 type dwsBucketAcc struct {
-	key          dwsBucketKey
-	productName  string
-	paidOrderIDs map[string]struct{}
-	refundOrdIDs map[string]struct{}
-	unitsSold    int
-	revenue      decimal.Decimal
-	refundUnits  int
-	refundAmount decimal.Decimal
-	netCOGS      decimal.Decimal
-	hasActivity  bool
-	allCostKnown bool
+	key              dwsBucketKey
+	productName      string
+	paidOrderIDs     map[string]struct{}
+	repurchaseOrdIDs map[string]struct{}
+	refundOrdIDs     map[string]struct{}
+	unitsSold        int
+	revenue          decimal.Decimal
+	refundUnits      int
+	refundAmount     decimal.Decimal
+	netCOGS          decimal.Decimal
+	hasActivity      bool
+	allCostKnown     bool
 }
 
 // BuildDwsRows aggregates normalized order and refund facts into deterministic DwsRow records.
@@ -125,11 +126,12 @@ func BuildDwsRows(
 		acc, ok := buckets[k]
 		if !ok {
 			acc = &dwsBucketAcc{
-				key:          k,
-				productName:  productName,
-				paidOrderIDs: make(map[string]struct{}),
-				refundOrdIDs: make(map[string]struct{}),
-				allCostKnown: true,
+				key:              k,
+				productName:      productName,
+				paidOrderIDs:     make(map[string]struct{}),
+				repurchaseOrdIDs: make(map[string]struct{}),
+				refundOrdIDs:     make(map[string]struct{}),
+				allCostKnown:     true,
 			}
 			buckets[k] = acc
 		}
@@ -165,6 +167,7 @@ func BuildDwsRows(
 
 		stage := normalizeStage(o.Stage)
 		module := nonEmptyOr(o.Module, DefaultModuleUnknown)
+		isDrawRepurchase := o.IsRepurchase && IsDrawModule(module)
 
 		if len(o.Items) == 0 {
 			k := dwsBucketKey{
@@ -179,6 +182,9 @@ func BuildDwsRows(
 			acc := getBucket(k, UnmappedProductName)
 			if o.ExtOrderID != "" {
 				acc.paidOrderIDs[o.ExtOrderID] = struct{}{}
+				if isDrawRepurchase {
+					acc.repurchaseOrdIDs[o.ExtOrderID] = struct{}{}
+				}
 			}
 			acc.revenue = acc.revenue.Add(o.GoodsAmount.Round(2))
 			acc.hasActivity = true
@@ -208,6 +214,9 @@ func BuildDwsRows(
 			acc := getBucket(k, prodName)
 			if o.ExtOrderID != "" {
 				acc.paidOrderIDs[o.ExtOrderID] = struct{}{}
+				if isDrawRepurchase {
+					acc.repurchaseOrdIDs[o.ExtOrderID] = struct{}{}
+				}
 			}
 			acc.unitsSold += it.Quantity
 			acc.revenue = acc.revenue.Add(allocs[i])
@@ -322,22 +331,23 @@ func BuildDwsRows(
 		}
 
 		out = append(out, DwsRow{
-			BizDate:       acc.key.BizDate,
-			Channel:       acc.key.Channel,
-			Stage:         acc.key.Stage,
-			Module:        acc.key.Module,
-			IP:            acc.key.IP,
-			Category:      acc.key.Category,
-			ProductKey:    acc.key.ProductKey,
-			ProductName:   acc.productName,
-			PaidOrders:    len(acc.paidOrderIDs),
-			UnitsSold:     acc.unitsSold,
-			Revenue:       rev,
-			RefundOrders:  len(acc.refundOrdIDs),
-			RefundUnits:   acc.refundUnits,
-			RefundAmount:  rfd,
-			GrossProfit:   gp,
-			ServiceFeeEst: serviceFee,
+			BizDate:          acc.key.BizDate,
+			Channel:          acc.key.Channel,
+			Stage:            acc.key.Stage,
+			Module:           acc.key.Module,
+			IP:               acc.key.IP,
+			Category:         acc.key.Category,
+			ProductKey:       acc.key.ProductKey,
+			ProductName:      acc.productName,
+			PaidOrders:       len(acc.paidOrderIDs),
+			RepurchaseOrders: len(acc.repurchaseOrdIDs),
+			UnitsSold:        acc.unitsSold,
+			Revenue:          rev,
+			RefundOrders:     len(acc.refundOrdIDs),
+			RefundUnits:      acc.refundUnits,
+			RefundAmount:     rfd,
+			GrossProfit:      gp,
+			ServiceFeeEst:    serviceFee,
 		})
 	}
 

@@ -50,6 +50,15 @@ func (e *Engine) Summary(ctx context.Context, f Filter) (*SummaryOut, error) {
 		return nil, fmt.Errorf("count compare refund orders: %w", err)
 	}
 
+	curDrawMap, err := e.repo.CountDrawOrders(ctx, countQueryForCurrent(rf, e.cfg.timeBasis(), ""))
+	if err != nil {
+		return nil, fmt.Errorf("count current draw orders: %w", err)
+	}
+	cmpDrawMap, err := e.repo.CountDrawOrders(ctx, countQueryForCompare(rf, e.cfg.timeBasis(), ""))
+	if err != nil {
+		return nil, fmt.Errorf("count compare draw orders: %w", err)
+	}
+
 	minMonth, maxMonth := targetMonthBounds(rf.StartDate, rf.EndDate, rf.CompareStart, rf.CompareEnd)
 	targets, err := e.repo.ListMonthlyTargets(ctx, minMonth, maxMonth, rf.Channels)
 	if err != nil {
@@ -61,6 +70,8 @@ func (e *Engine) Summary(ctx context.Context, f Filter) (*SummaryOut, error) {
 	cmpSum := summarizeRows(cmpRows, e.cfg)
 	curRefOrders := curRefMap[""]
 	cmpRefOrders := cmpRefMap[""]
+	curDraw := curDrawMap[""]
+	cmpDraw := cmpDrawMap[""]
 
 	curTarget := targetIdx.ProrateTarget(rf.CurrentDates, rf.Channels)
 	cmpTarget := targetIdx.ProrateTarget(rf.CompareDates, rf.Channels)
@@ -72,7 +83,7 @@ func (e *Engine) Summary(ctx context.Context, f Filter) (*SummaryOut, error) {
 
 	cards := make([]MetricCard, 0, len(AllMetricKeys))
 	for _, key := range AllMetricKeys {
-		card := e.buildSummaryCard(key, curSum, cmpSum, curRefOrders, cmpRefOrders, curTarget, cmpTarget, targetRateHint)
+		card := e.buildSummaryCard(key, curSum, cmpSum, curRefOrders, cmpRefOrders, curDraw, cmpDraw, curTarget, cmpTarget, targetRateHint)
 		cards = append(cards, card)
 	}
 
@@ -122,15 +133,24 @@ func (e *Engine) Trend(ctx context.Context, f Filter, metric MetricKey) (*TrendO
 	}
 
 	if metric == MetricDrawRepurchaseRate {
-		curSum := summarizeRows(curRows, e.cfg)
-		if !curSum.hasDrawRows {
-			out.Reason = "no_draw_channel"
-		} else {
-			out.PendingDef = true
-			out.Reason = "pending_phase2_repurchase"
+		curDrawByDate, err := e.repo.CountDrawOrders(ctx, countQueryForCurrent(rf, e.cfg.timeBasis(), "date"))
+		if err != nil {
+			return nil, fmt.Errorf("count current daily draw orders: %w", err)
 		}
-		out.Current = emptyTrendPoints(rf.CurrentDates)
-		out.Compare = emptyTrendPoints(alignedCmpDates)
+		cmpDrawByDate, err := e.repo.CountDrawOrders(ctx, countQueryForCompare(rf, e.cfg.timeBasis(), "date"))
+		if err != nil {
+			return nil, fmt.Errorf("count compare daily draw orders: %w", err)
+		}
+		curSum := summarizeRows(curRows, e.cfg)
+		hasAnyDraw := curSum.hasDrawRows || hasAnyDrawCount(curDrawByDate)
+		if !hasAnyDraw {
+			out.Reason = "no_draw_channel"
+			out.Current = emptyTrendPoints(rf.CurrentDates)
+			out.Compare = emptyTrendPoints(alignedCmpDates)
+			return out, nil
+		}
+		out.Current = buildDrawRateTrend(rf.CurrentDates, curDrawByDate)
+		out.Compare = buildDrawRateTrend(alignedCmpDates, cmpDrawByDate)
 		return out, nil
 	}
 
@@ -227,13 +247,93 @@ func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) 
 	}
 
 	if req.Metric == MetricDrawRepurchaseRate {
-		curSum := summarizeRows(curRows, e.cfg)
-		if !curSum.hasDrawRows {
-			out.Reason = "no_draw_channel"
-		} else {
-			out.Reason = "pending_phase2_repurchase"
+		curDrawByDim, err := e.repo.CountDrawOrders(ctx, countQueryForCurrent(rf, e.cfg.timeBasis(), dim))
+		if err != nil {
+			return nil, fmt.Errorf("count current draw orders by %s: %w", dim, err)
 		}
-		out.Items = []BreakdownItem{}
+		cmpDrawByDim, err := e.repo.CountDrawOrders(ctx, countQueryForCompare(rf, e.cfg.timeBasis(), dim))
+		if err != nil {
+			return nil, fmt.Errorf("count compare draw orders by %s: %w", dim, err)
+		}
+		curSum := summarizeRows(curRows, e.cfg)
+		if !curSum.hasDrawRows && !hasAnyDrawCount(curDrawByDim) {
+			out.Reason = "no_draw_channel"
+			out.Items = []BreakdownItem{}
+			return out, nil
+		}
+		nameSet := make(map[string]struct{}, len(curDrawByDim)+len(cmpDrawByDim))
+		for k, v := range curDrawByDim {
+			if v.PaidOrders > 0 {
+				nameSet[k] = struct{}{}
+			}
+		}
+		for k, v := range cmpDrawByDim {
+			if v.PaidOrders > 0 {
+				nameSet[k] = struct{}{}
+			}
+		}
+		dimNames := make([]string, 0, len(nameSet))
+		for k := range nameSet {
+			dimNames = append(dimNames, k)
+		}
+		sort.Strings(dimNames)
+
+		rawItems := make([]BreakdownItem, 0, len(dimNames))
+		for _, name := range dimNames {
+			cd := curDrawByDim[name]
+			pd := cmpDrawByDim[name]
+			item := BreakdownItem{
+				Name:       name,
+				SampleSize: cd.PaidOrders,
+			}
+			if cd.PaidOrders > 0 {
+				v := decimal.NewFromInt(int64(cd.RepurchaseOrders)).Div(decimal.NewFromInt(int64(cd.PaidOrders))).Round(4)
+				item.Value = DecPtr(v)
+				item.HasSample = true
+			}
+			if pd.PaidOrders > 0 {
+				pv := decimal.NewFromInt(int64(pd.RepurchaseOrders)).Div(decimal.NewFromInt(int64(pd.PaidOrders))).Round(4)
+				item.PrevValue = DecPtr(pv)
+			}
+			if item.Value != nil && item.PrevValue != nil {
+				item.Delta = DecPtr(item.Value.Sub(*item.PrevValue).Round(4))
+				item.PPChange = PercentPointDiff(*item.Value, *item.PrevValue)
+				item.ChangeRate = ChangeRate(*item.Value, *item.PrevValue)
+			}
+			rawItems = append(rawItems, item)
+		}
+		sortBreakdownItems(rawItems)
+
+		if view == ViewTrend {
+			limit := topN
+			if limit > 5 {
+				limit = 5
+			}
+			if len(rawItems) < limit {
+				limit = len(rawItems)
+			}
+			series := make([]BreakdownTrendSeries, 0, limit)
+			for i := 0; i < limit; i++ {
+				name := rawItems[i].Name
+				cq := countQueryForCurrent(rf, e.cfg.timeBasis(), "date")
+				applyDimValueToCountQuery(&cq, dim, name)
+				dailyDraw, err := e.repo.CountDrawOrders(ctx, cq)
+				if err != nil {
+					return nil, fmt.Errorf("count daily draw orders for %s=%s: %w", dim, name, err)
+				}
+				series = append(series, BreakdownTrendSeries{
+					Name:   name,
+					Points: buildDrawRateTrend(rf.CurrentDates, dailyDraw),
+				})
+			}
+			out.Series = series
+			return out, nil
+		}
+
+		if len(rawItems) > topN {
+			rawItems = rawItems[:topN]
+		}
+		out.Items = rawItems
 		return out, nil
 	}
 
@@ -447,39 +547,41 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 
 	if req.Metric == MetricDrawRepurchaseRate {
 		curSum := summarizeRows(curRows, e.cfg)
-		reason := "no_draw_channel"
-		if curSum.hasDrawRows {
-			reason = "pending_phase2_repurchase"
+		if !curSum.hasDrawRows {
+			return &ProductsOut{
+				Metric:    req.Metric,
+				Supported: true,
+				Reason:    "no_draw_channel",
+				MinSample: minSample,
+				Page:      page,
+				PageSize:  pageSize,
+				Items:     []ProductItem{},
+			}, nil
 		}
-		return &ProductsOut{
-			Metric:    req.Metric,
-			Supported: true,
-			Reason:    reason,
-			MinSample: minSample,
-			Page:      page,
-			PageSize:  pageSize,
-			Items:     []ProductItem{},
-		}, nil
 	}
 
 	type prodAgg struct {
-		key         string
-		name        string
-		ip          string
-		category    string
-		paidOrders  int
-		unitsSold   int
-		revenue     decimal.Decimal
-		refundOrd   int
-		refundAmt   decimal.Decimal
-		gpSum       decimal.Decimal
-		gpComplete  bool
-		hasActivity bool
+		key              string
+		name             string
+		ip               string
+		category         string
+		paidOrders       int
+		repurchaseOrders int
+		unitsSold        int
+		revenue          decimal.Decimal
+		refundOrd        int
+		refundAmt        decimal.Decimal
+		gpSum            decimal.Decimal
+		gpComplete       bool
+		hasActivity      bool
 	}
 
 	buildMap := func(rows []DwsRow) map[string]*prodAgg {
 		m := make(map[string]*prodAgg)
 		for _, r := range rows {
+			if req.Metric == MetricDrawRepurchaseRate && !IsDrawModule(r.Module) {
+				continue
+			}
 			p, ok := m[r.ProductKey]
 			if !ok {
 				p = &prodAgg{
@@ -495,6 +597,7 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 				p.name = r.ProductName
 			}
 			p.paidOrders += r.PaidOrders
+			p.repurchaseOrders += r.RepurchaseOrders
 			p.unitsSold += r.UnitsSold
 			p.revenue = p.revenue.Add(r.Revenue)
 			p.refundOrd += r.RefundOrders
@@ -538,6 +641,11 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 				return nil, false
 			}
 			return DecPtr(p.gpSum.Round(2)), true
+		case MetricDrawRepurchaseRate:
+			if p.paidOrders <= 0 || p.paidOrders < minSample {
+				return nil, false
+			}
+			return DecPtr(decimal.NewFromInt(int64(p.repurchaseOrders)).Div(decimal.NewFromInt(int64(p.paidOrders))).Round(4)), true
 		default:
 			return nil, false
 		}
@@ -1107,6 +1215,7 @@ func (e *Engine) buildSummaryCard(
 	key MetricKey,
 	cur, cmp rowSummary,
 	curRefOrders, cmpRefOrders int,
+	curDraw, cmpDraw DrawOrderCount,
 	curTarget, cmpTarget decimal.Decimal,
 	targetRateHint *decimal.Decimal,
 ) MetricCard {
@@ -1175,11 +1284,15 @@ func (e *Engine) buildSummaryCard(
 			cmpVal, cmpOK = DecPtr(cmp.gpSum), true
 		}
 	case MetricDrawRepurchaseRate:
-		if !cur.hasDrawRows {
+		if curDraw.PaidOrders > 0 {
+			curVal, curOK = DecPtr(decimal.NewFromInt(int64(curDraw.RepurchaseOrders)).Div(decimal.NewFromInt(int64(curDraw.PaidOrders))).Round(4)), true
+		} else if !cur.hasDrawRows {
 			card.Reason = "no_draw_channel"
 		} else {
-			card.PendingDefinition = true
-			card.Reason = "pending_phase2_repurchase"
+			card.Reason = "zero_denominator"
+		}
+		if cmpDraw.PaidOrders > 0 {
+			cmpVal, cmpOK = DecPtr(decimal.NewFromInt(int64(cmpDraw.RepurchaseOrders)).Div(decimal.NewFromInt(int64(cmpDraw.PaidOrders))).Round(4)), true
 		}
 	}
 
@@ -1307,6 +1420,29 @@ func emptyTrendPoints(dates []string) []TrendPoint {
 		out[i] = TrendPoint{DayIndex: i + 1, Date: d, HasSample: false}
 	}
 	return out
+}
+
+func hasAnyDrawCount(m map[string]DrawOrderCount) bool {
+	for _, v := range m {
+		if v.PaidOrders > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func buildDrawRateTrend(dates []string, byDate map[string]DrawOrderCount) []TrendPoint {
+	points := make([]TrendPoint, 0, len(dates))
+	for i, d := range dates {
+		pt := TrendPoint{DayIndex: i + 1, Date: d}
+		if cnt, ok := byDate[d]; ok && cnt.PaidOrders > 0 {
+			v := decimal.NewFromInt(int64(cnt.RepurchaseOrders)).Div(decimal.NewFromInt(int64(cnt.PaidOrders))).Round(4)
+			pt.Value = DecPtr(v)
+			pt.HasSample = true
+		}
+		points = append(points, pt)
+	}
+	return points
 }
 
 func (e *Engine) computeBreakdownItem(

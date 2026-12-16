@@ -21,6 +21,12 @@ const (
 
 	DefaultDimUnknown = "未分类"
 
+	// Mini-program draw business modules eligible for drawRepurchaseRate.
+	DrawModuleIchiban  = "一番赏"
+	DrawModuleBlindbox = "盲盒机"
+	DrawModuleChigu    = "吃谷机"
+	DefaultPrivateMod  = "小程序商城"
+
 	// Standard 7 refund reason categories matching the revenue dashboard prototype.
 	StdReasonDontWant     = "不想要了"
 	StdReasonQualityIssue = "商品质量问题"
@@ -69,12 +75,16 @@ type RefundReasonDim struct {
 	IsControllable bool
 }
 
-// OrderTimes holds key timestamps of an existing order needed when normalizing after-sales and tracking DWS date shifts.
+// OrderTimes holds key timestamps and draw metadata of an existing order needed for after-sale normalization,
+// DWS bucket-shift tracking, and draw repurchase recomputation.
 type OrderTimes struct {
 	OrderTime   time.Time
 	PayTime     *time.Time
 	ConfirmTime *time.Time
 	ShippingFee decimal.Decimal
+	Module      string
+	BuyerKey    string
+	IsPaid      bool
 }
 
 // RefundTimes holds key timestamps of an existing refund needed when tracking DWS date shifts.
@@ -97,30 +107,31 @@ type CheckpointRecord struct {
 
 // NormalizedOrder is the channel-agnostic DWD order representation.
 type NormalizedOrder struct {
-	Channel         string
-	SellerID        string
-	ExtOrderID      string
-	OriginalOrderID string
-	PackageType     int
-	Module          string
-	OrderStatus     int
-	AfterSaleStatus int
-	OrderTime       time.Time
-	PayTime         *time.Time
-	DeliveryTime    *time.Time
-	ConfirmTime     *time.Time
-	CancelTime      *time.Time
-	ExtUpdatedAt    time.Time
-	GoodsAmount     decimal.Decimal
-	ShippingFee     decimal.Decimal
-	TotalPayAmount  decimal.Decimal
-	IsPaid          bool
-	IsConfirmed     bool
-	Stage           string
-	BuyerKey        string
-	IsRepurchase    bool
-	RawJSON         json.RawMessage
-	Items           []NormalizedOrderItem
+	Channel            string
+	SellerID           string
+	ExtOrderID         string
+	OriginalOrderID    string
+	PackageType        int
+	Module             string
+	OrderStatus        int
+	AfterSaleStatus    int
+	OrderTime          time.Time
+	PayTime            *time.Time
+	DeliveryTime       *time.Time
+	ConfirmTime        *time.Time
+	CancelTime         *time.Time
+	ExtUpdatedAt       time.Time
+	GoodsAmount        decimal.Decimal
+	ShippingFee        decimal.Decimal
+	TotalPayAmount     decimal.Decimal
+	IsPaid             bool
+	IsConfirmed        bool
+	Stage              string
+	BuyerKey           string
+	IsRepurchase       bool
+	RepurchaseExplicit bool // true when upstream explicitly supplied is_repurchase
+	RawJSON            json.RawMessage
+	Items              []NormalizedOrderItem
 }
 
 // NormalizedOrderItem is the channel-agnostic DWD order line representation.
@@ -212,6 +223,37 @@ type Repository interface {
 	FindRefundTimesByExtID(ctx context.Context, channel, extRefundID string) (*RefundTimes, bool, error)
 	LookupSkuMappings(ctx context.Context, channel string, keys []SkuLookupKey) (map[SkuLookupKey]SkuDim, error)
 	LookupRefundReasonMapping(ctx context.Context, channel, extReasonID string) (*RefundReasonDim, error)
+	// RecomputeBuyerDrawRepurchase recalculates is_repurchase for all paid draw-module orders of (channel, buyerKey)
+	// in chronological (DATETIME(3)-truncated pivot, ext_order_id) order while preserving orders whose raw_json
+	// explicitly specifies a non-null boolean is_repurchase. Returns YYYY-MM-DD dates of any rows whose flag changed.
+	RecomputeBuyerDrawRepurchase(ctx context.Context, channel, buyerKey string) ([]string, error)
+}
+
+// DrawModuleList returns the canonical list of draw-game modules eligible for drawRepurchaseRate.
+var DrawModuleList = []string{DrawModuleIchiban, DrawModuleBlindbox, DrawModuleChigu}
+
+// IsDrawModule reports whether module is one of the mini-program draw modules (exact match with SQL IN).
+func IsDrawModule(module string) bool {
+	switch module {
+	case DrawModuleIchiban, DrawModuleBlindbox, DrawModuleChigu:
+		return true
+	default:
+		return false
+	}
+}
+
+// ExplicitRawRepurchase inspects raw_json for an explicit non-null boolean "is_repurchase" field.
+func ExplicitRawRepurchase(raw json.RawMessage) (val bool, explicit bool) {
+	if len(raw) == 0 {
+		return false, false
+	}
+	var obj struct {
+		IsRepurchase *bool `json:"is_repurchase"`
+	}
+	if err := json.Unmarshal(raw, &obj); err != nil || obj.IsRepurchase == nil {
+		return false, false
+	}
+	return *obj.IsRepurchase, true
 }
 
 // FallbackClassifyRefundReason maps an unmapped upstream refund reason text into one of the 7 standard categories.

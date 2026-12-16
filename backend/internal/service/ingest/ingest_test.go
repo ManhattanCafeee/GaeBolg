@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -257,6 +258,9 @@ func (m *memRepo) FindOrderTimesByExtID(_ context.Context, ch, extOrderID string
 		PayTime:     o.PayTime,
 		ConfirmTime: o.ConfirmTime,
 		ShippingFee: o.ShippingFee,
+		Module:      o.Module,
+		BuyerKey:    o.BuyerKey,
+		IsPaid:      o.IsPaid,
 	}, true, nil
 }
 
@@ -279,6 +283,64 @@ func (m *memRepo) LookupSkuMappings(_ context.Context, _ string, _ []SkuLookupKe
 
 func (m *memRepo) LookupRefundReasonMapping(_ context.Context, _, _ string) (*RefundReasonDim, error) {
 	return nil, nil
+}
+
+func (m *memRepo) RecomputeBuyerDrawRepurchase(_ context.Context, channel, buyerKey string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if buyerKey == "" {
+		return nil, nil
+	}
+	var matched []*NormalizedOrder
+	for _, o := range m.orders {
+		if o.Channel == channel && o.BuyerKey == buyerKey && IsDrawModule(o.Module) {
+			matched = append(matched, o)
+		}
+	}
+	pivotOf := func(o *NormalizedOrder) time.Time {
+		if o.PayTime != nil && !o.PayTime.IsZero() {
+			return o.PayTime.Truncate(time.Millisecond)
+		}
+		return o.OrderTime.Truncate(time.Millisecond)
+	}
+	sort.Slice(matched, func(i, j int) bool {
+		pi, pj := pivotOf(matched[i]), pivotOf(matched[j])
+		if !pi.Equal(pj) {
+			return pi.Before(pj)
+		}
+		return matched[i].ExtOrderID < matched[j].ExtOrderID
+	})
+
+	dateSet := make(map[string]struct{})
+	seenPriorPaid := false
+	for _, o := range matched {
+		var desired bool
+		if o.IsPaid {
+			if explicitVal, ok := ExplicitRawRepurchase(o.RawJSON); ok {
+				desired = explicitVal
+			} else {
+				desired = seenPriorPaid
+			}
+			seenPriorPaid = true
+		} else {
+			desired = false
+		}
+		if o.IsRepurchase != desired {
+			o.IsRepurchase = desired
+			if !o.OrderTime.IsZero() && !IsSentinelTime(o.OrderTime) {
+				dateSet[o.OrderTime.In(shanghai).Format("2006-01-02")] = struct{}{}
+			}
+			if o.PayTime != nil && !o.PayTime.IsZero() && !IsSentinelTime(*o.PayTime) {
+				dateSet[o.PayTime.In(shanghai).Format("2006-01-02")] = struct{}{}
+			}
+		}
+	}
+	out := make([]string, 0, len(dateSet))
+	for d := range dateSet {
+		out = append(out, d)
+	}
+	sort.Strings(out)
+	return out, nil
 }
 
 type staticTokenStore struct {

@@ -124,6 +124,51 @@ func (f *fakeRevenueRepo) CountRefundOrders(_ context.Context, _ revenue.CountQu
 	return map[string]int{"": 2, "xhs": 2}, nil
 }
 
+func (f *fakeRevenueRepo) CountDrawOrders(_ context.Context, q revenue.CountQuery) (map[string]revenue.DrawOrderCount, error) {
+	out := make(map[string]revenue.DrawOrderCount)
+	for _, r := range f.dwsRows {
+		if r.BizDate < q.StartDate || r.BizDate > q.EndDate {
+			continue
+		}
+		if q.Stage != "" && q.Stage != revenue.StageAll && r.Stage != q.Stage {
+			continue
+		}
+		if len(q.Channels) > 0 && !slices.Contains(q.Channels, r.Channel) {
+			continue
+		}
+		if len(q.Modules) > 0 && !slices.Contains(q.Modules, r.Module) {
+			continue
+		}
+		if len(q.IPs) > 0 && !slices.Contains(q.IPs, r.IP) {
+			continue
+		}
+		if len(q.Categories) > 0 && !slices.Contains(q.Categories, r.Category) {
+			continue
+		}
+		if !revenue.IsDrawModule(r.Module) {
+			continue
+		}
+		k := ""
+		switch q.GroupBy {
+		case "date":
+			k = r.BizDate
+		case revenue.DimChannel:
+			k = r.Channel
+		case revenue.DimModule:
+			k = r.Module
+		case revenue.DimIP:
+			k = r.IP
+		case revenue.DimCategory:
+			k = r.Category
+		}
+		c := out[k]
+		c.PaidOrders += r.PaidOrders
+		c.RepurchaseOrders += r.RepurchaseOrders
+		out[k] = c
+	}
+	return out, nil
+}
+
 func (f *fakeRevenueRepo) ListRefundAnalysisRows(_ context.Context, _ revenue.DwsQuery) ([]revenue.RefundAnalysisFactRow, error) {
 	return f.refundFacts, nil
 }

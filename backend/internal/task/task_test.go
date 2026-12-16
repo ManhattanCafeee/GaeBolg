@@ -9,18 +9,22 @@ import (
 
 func TestSyncGuardsAndErrors(t *testing.T) {
 	origTarget := conf.Flag.SyncTarget
+	origChannel := conf.Flag.SyncChannel
 	origMode := conf.Flag.SyncMode
 	origFrom := conf.Flag.SyncFrom
 	origTo := conf.Flag.SyncTo
 	origEnabled := conf.App.XHSEnabled
+	origPrivEnabled := conf.App.PrivateSiteEnabled
 	origBasis := conf.App.XHSRevenueTimeBasis
 	origRate := conf.App.XHSServiceFeeRate
 	t.Cleanup(func() {
 		conf.Flag.SyncTarget = origTarget
+		conf.Flag.SyncChannel = origChannel
 		conf.Flag.SyncMode = origMode
 		conf.Flag.SyncFrom = origFrom
 		conf.Flag.SyncTo = origTo
 		conf.App.XHSEnabled = origEnabled
+		conf.App.PrivateSiteEnabled = origPrivEnabled
 		conf.App.XHSRevenueTimeBasis = origBasis
 		conf.App.XHSServiceFeeRate = origRate
 	})
@@ -111,6 +115,28 @@ func TestSyncGuardsAndErrors(t *testing.T) {
 			if err := Sync(); err == nil || !strings.Contains(err.Error(), "service_fee_rate") {
 				t.Fatalf("rate=%q: expected invalid service_fee_rate error, got: %v", badRate, err)
 			}
+		}
+	})
+
+	t.Run("private_site target blocked when private_site.enabled=false", func(t *testing.T) {
+		conf.App.PrivateSiteEnabled = false
+		conf.Flag.SyncTarget = "private_site"
+		err := Sync()
+		if err == nil || !strings.Contains(err.Error(), "private_site.enabled is false") {
+			t.Fatalf("expected disabled private_site error, got: %v", err)
+		}
+	})
+
+	t.Run("dws target rejects unsupported -sync-channel", func(t *testing.T) {
+		conf.App.XHSRevenueTimeBasis = "paid_time"
+		conf.App.XHSServiceFeeRate = "0.06"
+		conf.Flag.SyncTarget = "dws"
+		conf.Flag.SyncChannel = "unknown_ch"
+		conf.Flag.SyncFrom = "2026-12-01"
+		conf.Flag.SyncTo = "2026-12-02"
+		err := Sync()
+		if err == nil || !strings.Contains(err.Error(), "unsupported -sync-channel") {
+			t.Fatalf("expected unsupported -sync-channel error, got: %v", err)
 		}
 	})
 }

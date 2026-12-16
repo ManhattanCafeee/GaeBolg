@@ -156,6 +156,25 @@ func TestCheckPlaceholders(t *testing.T) {
 			t.Fatalf("OpenAPI disabled should skip detection, got: %v", err)
 		}
 	})
+	t.Run("PrivateSite enabled: placeholder base_url and api_token error", func(t *testing.T) {
+		c := realConf()
+		c.PrivateSiteEnabled = true
+		c.PrivateSiteBaseURL = "https://private-api.example.com"
+		c.PrivateSiteAPIToken = "CHANGE_ME"
+		err := c.checkPlaceholders()
+		if err == nil || !strings.Contains(err.Error(), "private_site.base_url") || !strings.Contains(err.Error(), "private_site.api_token") {
+			t.Fatalf("expected private_site placeholder error, got: %v", err)
+		}
+	})
+	t.Run("PrivateSite disabled: placeholder passes", func(t *testing.T) {
+		c := realConf()
+		c.PrivateSiteEnabled = false
+		c.PrivateSiteBaseURL = "https://private-api.example.com"
+		c.PrivateSiteAPIToken = "CHANGE_ME"
+		if err := c.checkPlaceholders(); err != nil {
+			t.Fatalf("PrivateSite disabled should skip detection, got: %v", err)
+		}
+	})
 }
 
 func TestEffectiveXHSTokenEncSecret(t *testing.T) {
@@ -314,5 +333,53 @@ func TestValidateRevenueConfig(t *testing.T) {
 		if err := bad.ValidateRevenueConfig(); err == nil {
 			t.Fatalf("expected error for invalid revenue config %+v", bad)
 		}
+	}
+}
+
+func TestValidatePrivateSiteConfig(t *testing.T) {
+	if err := (&AppConf{PrivateSiteEnabled: false}).ValidatePrivateSiteConfig(); err != nil {
+		t.Fatalf("disabled private_site config should pass, got: %v", err)
+	}
+	valid := func() *AppConf {
+		return &AppConf{
+			PrivateSiteEnabled:        true,
+			PrivateSiteBaseURL:        "https://internal.corp.local",
+			PrivateSiteAuthHeader:     "Authorization",
+			PrivateSiteAuthScheme:     "Bearer",
+			PrivateSiteAPIToken:       "real-token-123",
+			PrivateSiteOrdersPath:     "/internal/v1/orders",
+			PrivateSiteRefundsPath:    "/internal/v1/refunds",
+			PrivateSiteAmountUnit:     "yuan",
+			PrivateSiteQPSLimit:       10,
+			PrivateSiteTimeoutSeconds: 15,
+			XHSRevenueTimeBasis:       "paid_time",
+			XHSServiceFeeRate:         "0.06",
+		}
+	}
+	if err := valid().ValidatePrivateSiteConfig(); err != nil {
+		t.Fatalf("valid private_site config should pass, got: %v", err)
+	}
+	cases := []struct {
+		name string
+		mut  func(*AppConf)
+	}{
+		{"empty base_url", func(a *AppConf) { a.PrivateSiteBaseURL = "" }},
+		{"non-http base_url", func(a *AppConf) { a.PrivateSiteBaseURL = "ftp://internal.corp.local" }},
+		{"empty auth_header", func(a *AppConf) { a.PrivateSiteAuthHeader = "" }},
+		{"empty api_token", func(a *AppConf) { a.PrivateSiteAPIToken = "   " }},
+		{"empty orders_path", func(a *AppConf) { a.PrivateSiteOrdersPath = "" }},
+		{"empty refunds_path", func(a *AppConf) { a.PrivateSiteRefundsPath = "" }},
+		{"invalid amount_unit", func(a *AppConf) { a.PrivateSiteAmountUnit = "fen" }},
+		{"invalid qps", func(a *AppConf) { a.PrivateSiteQPSLimit = 0 }},
+		{"invalid timeout", func(a *AppConf) { a.PrivateSiteTimeoutSeconds = -1 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := valid()
+			tc.mut(cfg)
+			if err := cfg.ValidatePrivateSiteConfig(); err == nil {
+				t.Fatalf("%s: expected error, got nil", tc.name)
+			}
+		})
 	}
 }

@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	SyncLockKeyPrefix = "xhs:sync:lock:"
+	SyncLockKeyPrefix = "sync:lock:"
 	SyncLockTTL       = 10 * time.Minute
 	DefaultLookback   = 7
 )
@@ -237,10 +237,12 @@ func (s *Syncer) syncOrderByID(ctx context.Context, sellerID, extOrderID string,
 }
 
 func (s *Syncer) persistOrder(ctx context.Context, order *NormalizedOrder, dates map[string]struct{}) error {
-	// Capture previous persisted dates before upsert so a bucket-date shift rebuilds the old DWS date too.
+	// Capture previous persisted state before upsert so bucket-date shifts and draw repurchase flips rebuild old DWS dates too.
+	var prevOrder *OrderTimes
 	if prev, found, err := s.repo.FindOrderTimesByExtID(ctx, order.Channel, order.ExtOrderID); err != nil {
 		return fmt.Errorf("lookup previous order times for %s: %w", order.ExtOrderID, err)
 	} else if found && prev != nil {
+		prevOrder = prev
 		recordDate(dates, prev.OrderTime)
 		recordDatePtr(dates, prev.PayTime)
 	}
@@ -263,6 +265,27 @@ func (s *Syncer) persistOrder(ctx context.Context, order *NormalizedOrder, dates
 		return fmt.Errorf("upsert order %s: %w", order.ExtOrderID, err)
 	}
 	recordOrderDates(dates, order)
+
+	// Recompute draw-module is_repurchase across all sibling orders of affected buyer(s) so out-of-order backfills
+	// and paid/unpaid or module flips never leave stale is_repurchase flags on newer sibling orders.
+	buyersToRecompute := make(map[string]struct{})
+	if order.BuyerKey != "" && IsDrawModule(order.Module) {
+		buyersToRecompute[order.BuyerKey] = struct{}{}
+	}
+	if prevOrder != nil && prevOrder.BuyerKey != "" && IsDrawModule(prevOrder.Module) {
+		buyersToRecompute[prevOrder.BuyerKey] = struct{}{}
+	}
+	for bk := range buyersToRecompute {
+		changedDates, err := s.repo.RecomputeBuyerDrawRepurchase(ctx, order.Channel, bk)
+		if err != nil {
+			return fmt.Errorf("recompute draw repurchase for buyer %s (order %s): %w", bk, order.ExtOrderID, err)
+		}
+		for _, d := range changedDates {
+			if d != "" {
+				dates[d] = struct{}{}
+			}
+		}
+	}
 	return nil
 }
 

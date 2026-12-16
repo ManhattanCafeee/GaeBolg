@@ -247,6 +247,44 @@ func TestBuildDwsRows_RefundsGrossProfitAndPrivateSiteFee(t *testing.T) {
 	}
 }
 
+func TestBuildDwsRows_DrawRepurchaseOrders(t *testing.T) {
+	day1 := tShanghai(2026, 12, 1, 10, 0)
+	orders := []FactOrderSnapshot{
+		{
+			Channel: ChannelPrivateSite, ExtOrderID: "D1", Module: "一番赏", Stage: StageBefore,
+			OrderTime: day1, PayTime: &day1, GoodsAmount: d("59.00"), IsPaid: true, IsRepurchase: false,
+			Items: []FactOrderItemSnapshot{{ExtItemID: "I1", ProductName: "赏A", IP: "IP-1", Category: "一番赏", Quantity: 1, PaidAmount: d("59.00")}},
+		},
+		{
+			Channel: ChannelPrivateSite, ExtOrderID: "D2", Module: "一番赏", Stage: StageBefore,
+			OrderTime: day1, PayTime: &day1, GoodsAmount: d("59.00"), IsPaid: true, IsRepurchase: true,
+			Items: []FactOrderItemSnapshot{{ExtItemID: "I1", ProductName: "赏A", IP: "IP-1", Category: "一番赏", Quantity: 1, PaidAmount: d("59.00")}},
+		},
+		{
+			// Non-draw module with IsRepurchase=true must NOT count toward draw repurchase_orders
+			Channel: ChannelPrivateSite, ExtOrderID: "M1", Module: "小程序商城", Stage: StageBefore,
+			OrderTime: day1, PayTime: &day1, GoodsAmount: d("99.00"), IsPaid: true, IsRepurchase: true,
+			Items: []FactOrderItemSnapshot{{ExtItemID: "I2", ProductName: "普通手办", IP: "IP-1", Category: "手办", Quantity: 1, PaidAmount: d("99.00")}},
+		},
+	}
+
+	rows := BuildDwsRows(orders, nil, nil, DefaultEngineConfig(), nil)
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 dws rows, got %d", len(rows))
+	}
+	for _, r := range rows {
+		if r.Module == "一番赏" {
+			if r.PaidOrders != 2 || r.RepurchaseOrders != 1 {
+				t.Fatalf("expected 一番赏 paid=2 repurchase=1, got %+v", r)
+			}
+		} else if r.Module == "小程序商城" {
+			if r.PaidOrders != 1 || r.RepurchaseOrders != 0 {
+				t.Fatalf("expected non-draw module repurchase=0, got %+v", r)
+			}
+		}
+	}
+}
+
 type fakeDwsRepo struct {
 	orders        []FactOrderSnapshot
 	refunds       []FactRefundSnapshot

@@ -155,3 +155,19 @@ enabled = false                      # true to enable /open/api/v1 M2M gateway
 secret_enc_key = "CHANGE_ME"         # AES-256-GCM key seed for encrypting open_api_clients.app_secret_enc at rest
 timestamp_skew_seconds = 300
 default_rate_limit_rpm = 120
+
+
+[private_site]
+enabled = false                                # true to enable enterprise private-site sync jobs
+base_url = "https://private-api.example.com"   # CHANGE_ME: internal private-site API base URL
+auth_header = "Authorization"                  # header carrying the token (e.g. Authorization or X-API-Key)
+auth_scheme = "Bearer"                         # prefix before token (e.g. Bearer; empty for raw API key)
+api_token = "CHANGE_ME"                        # CHANGE_ME: internal API token / key
+seller_id = "default"                          # logical tenant/shop ID stored in facts and checkpoints
+orders_path = "/internal/v1/orders"            # paginated order list endpoint
+order_detail_path = ""                         # optional single-order endpoint with {id} placeholder (empty = embedded in list)
+refunds_path = "/internal/v1/refunds"          # paginated refund list endpoint
+refund_detail_path = ""                        # optional single-refund endpoint with {id} placeholder (empty = embedded in list)
+amount_unit = "yuan"                           # "yuan" or "cent"
+qps_limit = 10                                 # max requests per second
+timeout_seconds = 15                           # HTTP request timeout in seconds

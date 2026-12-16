@@ -1458,6 +1458,12 @@ components:
       type: object
     root.RebuildDWSIn:
       properties:
+        channel:
+          enum:
+          - xhs
+          - private_site
+          - all
+          type: string
         end_date:
           type: string
         start_date:
@@ -1777,6 +1783,11 @@ components:
       type: object
     root.SyncTriggerIn:
       properties:
+        channel:
+          enum:
+          - xhs
+          - private_site
+          type: string
         from:
           maxLength: 64
           type: string
@@ -1803,6 +1814,8 @@ components:
       properties:
         accepted:
           type: boolean
+        channel:
+          type: string
         message:
           type: string
         mode:
@@ -4778,7 +4791,8 @@ paths:
   /root/api/v1/sync/rebuild-dws:
     post:
       description: Recomputes dws_revenue_daily for an inclusive YYYY-MM-DD date range
-        (max 366 days) under a Redis distributed lock.
+        (max 366 days) for xhs, private_site, or all channels under a Redis distributed
+        lock.
       operationId: Sync__rebuildDws
       requestBody:
         content:
@@ -4787,9 +4801,9 @@ paths:
               oneOf:
               - type: object
               - $ref: '#/components/schemas/root.RebuildDWSIn'
-                description: Date range to rebuild
+                description: Date range and optional channel to rebuild
                 summary: data
-        description: Date range to rebuild
+        description: Date range and optional channel to rebuild
         required: true
       responses:
         "200":
@@ -4823,8 +4837,9 @@ paths:
       - a-root-sync
   /root/api/v1/sync/trigger:
     post:
-      description: Validates parameters, acquires a Redis re-entry lock, and launches
-        an asynchronous incremental, backfill, or reconcile sync task.
+      description: Validates parameters, acquires an auto-renewing Redis re-entry
+        lock, and launches an asynchronous incremental, backfill, or reconcile sync
+        task for xhs or private_site.
       operationId: Sync__trigger
       requestBody:
         content:
@@ -4870,7 +4885,7 @@ paths:
           description: Service Unavailable
       security:
       - Bearer: []
-      summary: Trigger Manual Xiaohongshu Sync
+      summary: Trigger Manual Channel Sync
       tags:
       - a-root-sync
   /root/api/v1/sys-user:

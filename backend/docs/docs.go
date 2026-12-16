@@ -2137,6 +2137,14 @@ const docTemplate = `{
             },
             "root.RebuildDWSIn": {
                 "properties": {
+                    "channel": {
+                        "enum": [
+                            "xhs",
+                            "private_site",
+                            "all"
+                        ],
+                        "type": "string"
+                    },
                     "end_date": {
                         "type": "string"
                     },
@@ -2598,6 +2606,13 @@ const docTemplate = `{
             },
             "root.SyncTriggerIn": {
                 "properties": {
+                    "channel": {
+                        "enum": [
+                            "xhs",
+                            "private_site"
+                        ],
+                        "type": "string"
+                    },
                     "from": {
                         "maxLength": 64,
                         "type": "string"
@@ -2633,6 +2648,9 @@ const docTemplate = `{
                 "properties": {
                     "accepted": {
                         "type": "boolean"
+                    },
+                    "channel": {
+                        "type": "string"
                     },
                     "message": {
                         "type": "string"
@@ -7463,7 +7481,7 @@ const docTemplate = `{
         },
         "/root/api/v1/sync/rebuild-dws": {
             "post": {
-                "description": "Recomputes dws_revenue_daily for an inclusive YYYY-MM-DD date range (max 366 days) under a Redis distributed lock.",
+                "description": "Recomputes dws_revenue_daily for an inclusive YYYY-MM-DD date range (max 366 days) for xhs, private_site, or all channels under a Redis distributed lock.",
                 "operationId": "Sync__rebuildDws",
                 "requestBody": {
                     "content": {
@@ -7476,13 +7494,13 @@ const docTemplate = `{
                                     {
                                         "$ref": "#/components/schemas/root.RebuildDWSIn",
                                         "summary": "data",
-                                        "description": "Date range to rebuild"
+                                        "description": "Date range and optional channel to rebuild"
                                     }
                                 ]
                             }
                         }
                     },
-                    "description": "Date range to rebuild",
+                    "description": "Date range and optional channel to rebuild",
                     "required": true
                 },
                 "responses": {
@@ -7540,7 +7558,7 @@ const docTemplate = `{
         },
         "/root/api/v1/sync/trigger": {
             "post": {
-                "description": "Validates parameters, acquires a Redis re-entry lock, and launches an asynchronous incremental, backfill, or reconcile sync task.",
+                "description": "Validates parameters, acquires an auto-renewing Redis re-entry lock, and launches an asynchronous incremental, backfill, or reconcile sync task for xhs or private_site.",
                 "operationId": "Sync__trigger",
                 "requestBody": {
                     "content": {
@@ -7619,7 +7637,7 @@ const docTemplate = `{
                         "Bearer": []
                     }
                 ],
-                "summary": "Trigger Manual Xiaohongshu Sync",
+                "summary": "Trigger Manual Channel Sync",
                 "tags": [
                     "a-root-sync"
                 ]

@@ -15,7 +15,7 @@ const (
 // FactOrder stores normalized order header facts across channels, retaining raw upstream JSON.
 type FactOrder struct {
 	orms.Model[uint]
-	Channel         string          `gorm:"column:channel;size:32;not null;uniqueIndex:uk_order;index:idx_pay_time;index:idx_order_time;index:idx_ext_updated;comment:Channel identifier" json:"channel"`
+	Channel         string          `gorm:"column:channel;size:32;not null;uniqueIndex:uk_order;index:idx_pay_time;index:idx_order_time;index:idx_ext_updated;index:idx_buyer_draw,priority:1;comment:Channel identifier" json:"channel"`
 	SellerID        string          `gorm:"column:seller_id;size:64;not null;index:idx_seller_id;comment:External merchant seller ID" json:"seller_id"`
 	ExtOrderID      string          `gorm:"column:ext_order_id;size:64;not null;uniqueIndex:uk_order;comment:External order or package ID" json:"ext_order_id"`
 	OriginalOrderID string          `gorm:"column:original_order_id;size:64;comment:Original order ID for exchange or reship orders" json:"original_order_id"`
@@ -32,10 +32,10 @@ type FactOrder struct {
 	GoodsAmount     decimal.Decimal `gorm:"column:goods_amount;type:decimal(14,2);not null;default:0;comment:Paid goods amount excluding shipping" json:"goods_amount" swaggertype:"string"`
 	ShippingFee     decimal.Decimal `gorm:"column:shipping_fee;type:decimal(14,2);not null;default:0;comment:Shipping fee paid by buyer" json:"shipping_fee" swaggertype:"string"`
 	TotalPayAmount  decimal.Decimal `gorm:"column:total_pay_amount;type:decimal(14,2);not null;default:0;comment:Total buyer payment including shipping" json:"total_pay_amount" swaggertype:"string"`
-	IsPaid          bool            `gorm:"column:is_paid;not null;default:false;comment:Whether the order has been paid" json:"is_paid"`
+	IsPaid          bool            `gorm:"column:is_paid;not null;default:false;index:idx_buyer_draw,priority:3;comment:Whether the order has been paid" json:"is_paid"`
 	IsConfirmed     bool            `gorm:"column:is_confirmed;not null;default:false;comment:Whether buyer confirmed receipt" json:"is_confirmed"`
 	Stage           string          `gorm:"column:stage;size:16;not null;default:'before';index:idx_pay_time;index:idx_order_time;comment:Receipt confirmation stage (before or after)" json:"stage"`
-	BuyerKey        string          `gorm:"column:buyer_key;size:64;comment:Hashed or anonymized buyer identifier" json:"buyer_key"`
+	BuyerKey        string          `gorm:"column:buyer_key;size:64;index:idx_buyer_draw,priority:2;comment:Hashed or anonymized buyer identifier" json:"buyer_key"`
 	IsRepurchase    bool            `gorm:"column:is_repurchase;not null;default:false;comment:Repurchase flag reserved for Phase 2 draw modules" json:"is_repurchase"`
 	RawJSON         JSONRaw         `gorm:"column:raw_json;type:json;comment:Raw upstream order detail JSON" json:"-"`
 }

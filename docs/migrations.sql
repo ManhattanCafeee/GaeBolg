@@ -61,3 +61,21 @@ UPDATE system_configs SET note='Sidebar group ordering, JSON array, e.g. ["Home"
 
 -- auto-ban reason recorded in ip_bans
 UPDATE ip_bans SET reason='Too many failed sign-in attempts (auto-banned by system)' WHERE reason='登录失败次数过多（系统自动封禁）';
+
+-- ---------------------------------------------------------------------------
+-- 4. Phase 2 (M5) draw repurchase analytics: add dws_revenue_daily.repurchase_orders
+--    and composite index fact_orders.idx_buyer_draw (idempotent; also managed by AutoMigrate)
+-- ---------------------------------------------------------------------------
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily' AND COLUMN_NAME = 'repurchase_orders');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE dws_revenue_daily ADD COLUMN repurchase_orders bigint NOT NULL DEFAULT 0 COMMENT ''Count of draw-module repurchase paid orders attributed to biz_date'' AFTER paid_orders',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_orders' AND INDEX_NAME = 'idx_buyer_draw');
+SET @sql = IF(@idx_exists = 0,
+  'CREATE INDEX idx_buyer_draw ON fact_orders (channel, buyer_key, is_paid)',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;

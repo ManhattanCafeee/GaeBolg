@@ -581,12 +581,15 @@ func TestM4XHSAndSyncAdmin(t *testing.T) {
 		mustOK(t, "list checkpoints", req("GET", api+"/sync/checkpoints", nil, tok))
 	})
 
-	t.Run("rebuild dws valid and invalid range", func(t *testing.T) {
-		r := req("POST", api+"/sync/rebuild-dws", map[string]string{
-			"start_date": "2026-12-01",
-			"end_date":   "2026-12-03",
-		}, tok)
-		mustOK(t, "rebuild dws", r)
+	t.Run("rebuild dws valid (xhs, private_site, all) and invalid range", func(t *testing.T) {
+		for _, ch := range []string{"xhs", "private_site", "all"} {
+			r := req("POST", api+"/sync/rebuild-dws", map[string]string{
+				"channel":    ch,
+				"start_date": "2026-12-01",
+				"end_date":   "2026-12-03",
+			}, tok)
+			mustOK(t, "rebuild dws "+ch, r)
+		}
 
 		bad := req("POST", api+"/sync/rebuild-dws", map[string]string{
 			"start_date": "2026-12-10",
@@ -594,6 +597,18 @@ func TestM4XHSAndSyncAdmin(t *testing.T) {
 		}, tok)
 		if bad.status != 400 {
 			t.Errorf("expected 400 for reversed range, got %d: %s", bad.status, bad.body)
+		}
+	})
+
+	t.Run("trigger private_site sync safely rejects when disabled or with invalid backfill window", func(t *testing.T) {
+		r := req("POST", api+"/sync/trigger", map[string]string{
+			"channel": "private_site",
+			"mode":    "backfill",
+			"from":    "2026-12-10",
+			"to":      "2026-12-01",
+		}, tok)
+		if !(r.status == 503 && r.str("code") == "err.private_site.disabled") && r.status != 400 {
+			t.Errorf("expected 503/err.private_site.disabled (disabled) or 400 (enabled invalid window), got %d: %s", r.status, r.body)
 		}
 	})
 }

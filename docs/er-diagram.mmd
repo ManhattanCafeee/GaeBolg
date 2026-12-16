@@ -171,6 +171,8 @@ erDiagram
         decimal shipping_fee "Shipping fee (14,2)"
         decimal total_pay_amount "Total paid (14,2)"
         varchar stage "Receipt stage: before/after"
+        varchar buyer_key "Hashed buyer key; IDX(channel,buyer_key,is_paid)"
+        tinyint is_repurchase "Draw-module repurchase flag"
         json raw_json "Raw upstream order JSON"
     }
 
@@ -227,6 +229,7 @@ erDiagram
         varchar category "Category; UK"
         varchar product_key "Product key; UK"
         int paid_orders "Paid order count"
+        int repurchase_orders "Draw-module repurchase order count"
         decimal revenue "Gross goods revenue (14,2)"
         int refund_orders "Refunded order count"
         decimal refund_amount "Refund goods amount (14,2)"

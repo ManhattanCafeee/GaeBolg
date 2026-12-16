@@ -93,6 +93,15 @@ var DrawModules = map[string]struct{}{
 	"吃谷机": {},
 }
 
+// DrawModuleList enumerates the canonical draw-game modules for SQL IN filters.
+var DrawModuleList = []string{"一番赏", "盲盒机", "吃谷机"}
+
+// IsDrawModule reports whether module belongs to the draw-game modules.
+func IsDrawModule(module string) bool {
+	_, ok := DrawModules[module]
+	return ok
+}
+
 // DefaultControllableReasons marks the 3 product/fulfillment controllable refund reasons.
 var DefaultControllableReasons = map[string]bool{
 	StdReasonQualityIssue: true,
@@ -668,22 +677,23 @@ type FiltersOut struct {
 
 // DwsRow mirrors one row of dws_revenue_daily.
 type DwsRow struct {
-	BizDate       string
-	Channel       string
-	Stage         string
-	Module        string
-	IP            string
-	Category      string
-	ProductKey    string
-	ProductName   string
-	PaidOrders    int
-	UnitsSold     int
-	Revenue       decimal.Decimal
-	RefundOrders  int
-	RefundUnits   int
-	RefundAmount  decimal.Decimal
-	GrossProfit   *decimal.Decimal
-	ServiceFeeEst decimal.Decimal
+	BizDate          string
+	Channel          string
+	Stage            string
+	Module           string
+	IP               string
+	Category         string
+	ProductKey       string
+	ProductName      string
+	PaidOrders       int
+	RepurchaseOrders int
+	UnitsSold        int
+	Revenue          decimal.Decimal
+	RefundOrders     int
+	RefundUnits      int
+	RefundAmount     decimal.Decimal
+	GrossProfit      *decimal.Decimal
+	ServiceFeeEst    decimal.Decimal
 }
 
 // SkuCostKey uniquely identifies a SKU cost entry within a channel.
@@ -694,15 +704,16 @@ type SkuCostKey struct {
 
 // FactOrderSnapshot holds order header + lines needed to build dws_revenue_daily.
 type FactOrderSnapshot struct {
-	Channel     string
-	ExtOrderID  string
-	Module      string
-	Stage       string
-	OrderTime   time.Time
-	PayTime     *time.Time
-	GoodsAmount decimal.Decimal
-	IsPaid      bool
-	Items       []FactOrderItemSnapshot
+	Channel      string
+	ExtOrderID   string
+	Module       string
+	Stage        string
+	OrderTime    time.Time
+	PayTime      *time.Time
+	GoodsAmount  decimal.Decimal
+	IsPaid       bool
+	IsRepurchase bool
+	Items        []FactOrderItemSnapshot
 }
 
 type FactOrderItemSnapshot struct {
@@ -793,11 +804,18 @@ type DwsRepository interface {
 	ReplaceDwsForDates(ctx context.Context, channel string, dates []string, rows []DwsRow) error
 }
 
+// DrawOrderCount holds exact distinct paid and repurchase order counts for draw modules.
+type DrawOrderCount struct {
+	PaidOrders       int
+	RepurchaseOrders int
+}
+
 // Repository abstracts read queries required by Engine.
 type Repository interface {
 	ListDwsRows(ctx context.Context, q DwsQuery) ([]DwsRow, error)
 	CountPaidOrders(ctx context.Context, q CountQuery) (map[string]int, error)
 	CountRefundOrders(ctx context.Context, q CountQuery) (map[string]int, error)
+	CountDrawOrders(ctx context.Context, q CountQuery) (map[string]DrawOrderCount, error)
 	ListRefundAnalysisRows(ctx context.Context, q DwsQuery) ([]RefundAnalysisFactRow, error)
 	ListMonthlyTargets(ctx context.Context, fromMonth, toMonth string, channels []string) ([]MonthlyTargetRow, error)
 	GetFilterOptions(ctx context.Context, allowedChannels []string) (*FiltersOut, error)

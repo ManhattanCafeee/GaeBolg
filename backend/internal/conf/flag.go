@@ -18,9 +18,10 @@ type FlagConf struct {
 	Sync        bool
 	HTTPAPITest bool
 
-	// Xiaohongshu OAuth & sync CLI options
+	// Channel OAuth & sync CLI options
 	XHSAuthCode string
 	SyncTarget  string
+	SyncChannel string
 	SyncMode    string
 	SyncFrom    string
 	SyncTo      string
@@ -48,11 +49,12 @@ func LoadFlag() {
 	flag.BoolVar(&Flag.Sync, "sync", false, "sync data in database")
 	flag.BoolVar(&Flag.HTTPAPITest, "httpTest", false, "run HTTP API integration test")
 	flag.StringVar(&Flag.XHSAuthCode, "xhs-auth-code", "", "exchange Xiaohongshu OAuth2 authorization code for tokens")
-	flag.StringVar(&Flag.SyncTarget, "sync-target", "all", "sync target: all | rate | xhs | dws")
-	flag.StringVar(&Flag.SyncMode, "sync-mode", "inc", "xhs sync mode: inc | backfill | reconcile")
+	flag.StringVar(&Flag.SyncTarget, "sync-target", "all", "sync target: all | rate | xhs | private_site | dws")
+	flag.StringVar(&Flag.SyncChannel, "sync-channel", "all", "channel for dws rebuild: all | xhs | private_site")
+	flag.StringVar(&Flag.SyncMode, "sync-mode", "inc", "channel sync mode: inc | backfill | reconcile")
 	flag.StringVar(&Flag.SyncFrom, "sync-from", "", "backfill start date (YYYY-MM-DD or RFC3339)")
 	flag.StringVar(&Flag.SyncTo, "sync-to", "", "backfill end date (YYYY-MM-DD or RFC3339)")
-	flag.StringVar(&Flag.SyncSeller, "sync-seller", "", "optional seller_id filter for xhs sync")
+	flag.StringVar(&Flag.SyncSeller, "sync-seller", "", "optional seller_id filter for channel sync")
 	if IsTestBinary() {
 		return
 	}

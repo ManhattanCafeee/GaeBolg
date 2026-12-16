@@ -16,6 +16,7 @@ type memRepo struct {
 	dws         []DwsRow
 	paidCounts  func(q CountQuery) map[string]int
 	refCounts   func(q CountQuery) map[string]int
+	drawCounts  func(q CountQuery) map[string]DrawOrderCount
 	refundFacts []RefundAnalysisFactRow
 	targets     []MonthlyTargetRow
 }
@@ -72,6 +73,28 @@ func (m *memRepo) CountRefundOrders(ctx context.Context, q CountQuery) (map[stri
 	out := make(map[string]int)
 	for _, r := range rows {
 		out[groupKeyOf(r, q.GroupBy)] += r.RefundOrders
+	}
+	return out, nil
+}
+
+func (m *memRepo) CountDrawOrders(ctx context.Context, q CountQuery) (map[string]DrawOrderCount, error) {
+	if m.drawCounts != nil {
+		return m.drawCounts(q), nil
+	}
+	rows, _ := m.ListDwsRows(ctx, DwsQuery{
+		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
+		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+	})
+	out := make(map[string]DrawOrderCount)
+	for _, r := range rows {
+		if !IsDrawModule(r.Module) {
+			continue
+		}
+		k := groupKeyOf(r, q.GroupBy)
+		c := out[k]
+		c.PaidOrders += r.PaidOrders
+		c.RepurchaseOrders += r.RepurchaseOrders
+		out[k] = c
 	}
 	return out, nil
 }
@@ -647,5 +670,78 @@ func TestCalendar_DateErrorPreservesUnwrapChain(t *testing.T) {
 	_, merr := DaysInMonth("2026-99")
 	if !errors.Is(merr, ErrInvalidInput) || !errors.As(merr, &parseErr) {
 		t.Fatalf("DaysInMonth must preserve both ErrInvalidInput and *time.ParseError, got %v", merr)
+	}
+}
+
+func TestEngine_DrawRepurchaseRate_AndMultiChannel(t *testing.T) {
+	repo := &memRepo{
+		dws: []DwsRow{
+			// Compare period (2026-11-29..2026-11-30)
+			{BizDate: "2026-11-29", Channel: ChannelPrivateSite, Stage: StageBefore, Module: "一番赏", IP: "IP-A", Category: "一番赏", ProductKey: "D-1", ProductName: "赏品1", PaidOrders: 10, RepurchaseOrders: 2, UnitsSold: 10, Revenue: d("590.00")},
+			{BizDate: "2026-11-30", Channel: ChannelPrivateSite, Stage: StageBefore, Module: "盲盒机", IP: "IP-B", Category: "盲盒", ProductKey: "D-2", ProductName: "盲盒2", PaidOrders: 10, RepurchaseOrders: 3, UnitsSold: 10, Revenue: d("690.00")},
+			// Current period (2026-12-01..2026-12-02): private_site draw + XHS normal
+			{BizDate: "2026-12-01", Channel: ChannelPrivateSite, Stage: StageBefore, Module: "一番赏", IP: "IP-A", Category: "一番赏", ProductKey: "D-1", ProductName: "赏品1", PaidOrders: 12, RepurchaseOrders: 6, UnitsSold: 12, Revenue: d("708.00")},
+			{BizDate: "2026-12-02", Channel: ChannelPrivateSite, Stage: StageBefore, Module: "盲盒机", IP: "IP-B", Category: "盲盒", ProductKey: "D-2", ProductName: "盲盒2", PaidOrders: 8, RepurchaseOrders: 2, UnitsSold: 8, Revenue: d("552.00")},
+			{BizDate: "2026-12-01", Channel: ChannelXHS, Stage: StageBefore, Module: "小红书现货商城", IP: "IP-A", Category: "手办", ProductKey: "X-1", ProductName: "小红书手办", PaidOrders: 20, UnitsSold: 20, Revenue: d("1000.00")},
+		},
+	}
+
+	eng := NewEngine(repo, DefaultEngineConfig())
+	f := Filter{
+		StartDate: "2026-12-01",
+		EndDate:   "2026-12-02",
+		Channels:  []string{ChannelXHS, ChannelPrivateSite},
+	}
+
+	// 1. Summary: drawRepurchaseRate = (6+2)/(12+8) = 8/20 = 0.4000 vs compare 5/20 = 0.2500 (+15pp)
+	//    serviceFee = XHS 1000*0.06 (60.00) + private_site 1260*0 (0.00) = 60.00
+	sum, err := eng.Summary(context.Background(), f)
+	if err != nil {
+		t.Fatalf("Summary failed: %v", err)
+	}
+	drawCard := findCard(t, sum, MetricDrawRepurchaseRate)
+	if !drawCard.HasSample || drawCard.PendingDefinition || drawCard.Value == nil || !drawCard.Value.Equal(d("0.4000")) {
+		t.Fatalf("expected drawRepurchaseRate=0.4000, got %+v", drawCard)
+	}
+	if drawCard.PPChange == nil || !drawCard.PPChange.Equal(d("15.00")) {
+		t.Fatalf("expected drawRepurchaseRate pp_change=+15.00, got %+v", drawCard.PPChange)
+	}
+	sfCard := findCard(t, sum, MetricServiceFee)
+	if sfCard.Value == nil || !sfCard.Value.Equal(d("60.00")) {
+		t.Fatalf("expected multi-channel serviceFee=60.00 (xhs 6%% + private_site 0%%), got %+v", sfCard)
+	}
+
+	// 2. Trend: 2026-12-01 = 6/12 = 0.5000, 2026-12-02 = 2/8 = 0.2500
+	tr, err := eng.Trend(context.Background(), f, MetricDrawRepurchaseRate)
+	if err != nil {
+		t.Fatalf("Trend failed: %v", err)
+	}
+	if tr.PendingDef || len(tr.Current) != 2 || !tr.Current[0].Value.Equal(d("0.5000")) || !tr.Current[1].Value.Equal(d("0.2500")) {
+		t.Fatalf("unexpected drawRepurchaseRate trend: %+v", tr)
+	}
+
+	// 3. Breakdown by module (summary & trend views)
+	bd, err := eng.Breakdown(context.Background(), f, BreakdownRequest{Metric: MetricDrawRepurchaseRate, Dim: DimModule, View: ViewSummary})
+	if err != nil {
+		t.Fatalf("Breakdown summary failed: %v", err)
+	}
+	if bd.Additive || len(bd.Items) != 2 || bd.Items[0].Name != "一番赏" || !bd.Items[0].Value.Equal(d("0.5000")) || bd.Items[0].SampleSize != 12 {
+		t.Fatalf("unexpected drawRepurchaseRate breakdown summary: %+v", bd)
+	}
+	bdTrend, err := eng.Breakdown(context.Background(), f, BreakdownRequest{Metric: MetricDrawRepurchaseRate, Dim: DimModule, View: ViewTrend})
+	if err != nil {
+		t.Fatalf("Breakdown trend failed: %v", err)
+	}
+	if len(bdTrend.Series) != 2 {
+		t.Fatalf("expected 2 trend series, got %+v", bdTrend.Series)
+	}
+
+	// 4. Products with MIN_SAMPLE=10: D-1 (paid=12, rate=0.5000) included; D-2 (paid=8) filtered out; X-1 (non-draw) excluded
+	prods, err := eng.Products(context.Background(), f, ProductsRequest{Metric: MetricDrawRepurchaseRate})
+	if err != nil {
+		t.Fatalf("Products failed: %v", err)
+	}
+	if !prods.Supported || len(prods.Items) != 1 || prods.Items[0].ProductKey != "D-1" || !prods.Items[0].Value.Equal(d("0.5000")) {
+		t.Fatalf("unexpected drawRepurchaseRate products: %+v", prods)
 	}
 }

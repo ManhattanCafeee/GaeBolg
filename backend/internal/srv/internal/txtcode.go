@@ -50,6 +50,9 @@ const (
 	XHSSyncLocked   = "err.xhs.sync.locked"
 	XHSSyncFailed   = "err.xhs.sync.failed"
 
+	PrivateSiteDisabled   = "err.private_site.disabled"
+	PrivateSiteSyncFailed = "err.private_site.sync.failed"
+
 	OpenAPIDisabled         = "err.open.disabled"
 	OpenAPIAuthMissing      = "err.open.auth.missing"
 	OpenAPITimestampInvalid = "err.open.timestamp.invalid"

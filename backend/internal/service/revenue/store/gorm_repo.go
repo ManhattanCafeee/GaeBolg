@@ -102,15 +102,16 @@ func (r *GormRepository) LoadOrdersForDates(ctx context.Context, channel string,
 	out := make([]revenue.FactOrderSnapshot, 0, len(orders))
 	for _, o := range orders {
 		out = append(out, revenue.FactOrderSnapshot{
-			Channel:     o.Channel,
-			ExtOrderID:  o.ExtOrderID,
-			Module:      o.Module,
-			Stage:       o.Stage,
-			OrderTime:   o.OrderTime,
-			PayTime:     o.PayTime,
-			GoodsAmount: o.GoodsAmount,
-			IsPaid:      o.IsPaid,
-			Items:       itemsByOrder[o.ID],
+			Channel:      o.Channel,
+			ExtOrderID:   o.ExtOrderID,
+			Module:       o.Module,
+			Stage:        o.Stage,
+			OrderTime:    o.OrderTime,
+			PayTime:      o.PayTime,
+			GoodsAmount:  o.GoodsAmount,
+			IsPaid:       o.IsPaid,
+			IsRepurchase: o.IsRepurchase,
+			Items:        itemsByOrder[o.ID],
 		})
 	}
 	return out, nil
@@ -246,22 +247,23 @@ func (r *GormRepository) ReplaceDwsForDates(ctx context.Context, channel string,
 		models := make([]db.DwsRevenueDaily, 0, len(rows))
 		for _, row := range rows {
 			models = append(models, db.DwsRevenueDaily{
-				BizDate:       row.BizDate,
-				Channel:       row.Channel,
-				Stage:         row.Stage,
-				Module:        row.Module,
-				IP:            row.IP,
-				Category:      row.Category,
-				ProductKey:    row.ProductKey,
-				ProductName:   row.ProductName,
-				PaidOrders:    row.PaidOrders,
-				UnitsSold:     row.UnitsSold,
-				Revenue:       row.Revenue,
-				RefundOrders:  row.RefundOrders,
-				RefundUnits:   row.RefundUnits,
-				RefundAmount:  row.RefundAmount,
-				GrossProfit:   row.GrossProfit,
-				ServiceFeeEst: row.ServiceFeeEst,
+				BizDate:          row.BizDate,
+				Channel:          row.Channel,
+				Stage:            row.Stage,
+				Module:           row.Module,
+				IP:               row.IP,
+				Category:         row.Category,
+				ProductKey:       row.ProductKey,
+				ProductName:      row.ProductName,
+				PaidOrders:       row.PaidOrders,
+				RepurchaseOrders: row.RepurchaseOrders,
+				UnitsSold:        row.UnitsSold,
+				Revenue:          row.Revenue,
+				RefundOrders:     row.RefundOrders,
+				RefundUnits:      row.RefundUnits,
+				RefundAmount:     row.RefundAmount,
+				GrossProfit:      row.GrossProfit,
+				ServiceFeeEst:    row.ServiceFeeEst,
 			})
 		}
 		return tx.CreateInBatches(&models, 500).Error
@@ -298,22 +300,23 @@ func (r *GormRepository) ListDwsRows(ctx context.Context, q revenue.DwsQuery) ([
 	out := make([]revenue.DwsRow, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, revenue.DwsRow{
-			BizDate:       row.BizDate,
-			Channel:       row.Channel,
-			Stage:         row.Stage,
-			Module:        row.Module,
-			IP:            row.IP,
-			Category:      row.Category,
-			ProductKey:    row.ProductKey,
-			ProductName:   row.ProductName,
-			PaidOrders:    row.PaidOrders,
-			UnitsSold:     row.UnitsSold,
-			Revenue:       row.Revenue,
-			RefundOrders:  row.RefundOrders,
-			RefundUnits:   row.RefundUnits,
-			RefundAmount:  row.RefundAmount,
-			GrossProfit:   row.GrossProfit,
-			ServiceFeeEst: row.ServiceFeeEst,
+			BizDate:          row.BizDate,
+			Channel:          row.Channel,
+			Stage:            row.Stage,
+			Module:           row.Module,
+			IP:               row.IP,
+			Category:         row.Category,
+			ProductKey:       row.ProductKey,
+			ProductName:      row.ProductName,
+			PaidOrders:       row.PaidOrders,
+			RepurchaseOrders: row.RepurchaseOrders,
+			UnitsSold:        row.UnitsSold,
+			Revenue:          row.Revenue,
+			RefundOrders:     row.RefundOrders,
+			RefundUnits:      row.RefundUnits,
+			RefundAmount:     row.RefundAmount,
+			GrossProfit:      row.GrossProfit,
+			ServiceFeeEst:    row.ServiceFeeEst,
 		})
 	}
 	return out, nil
@@ -393,6 +396,93 @@ func (r *GormRepository) CountPaidOrders(ctx context.Context, q revenue.CountQue
 	out := make(map[string]int, len(rows))
 	for _, row := range rows {
 		out[row.Grp] = row.Cnt
+	}
+	return out, nil
+}
+
+func (r *GormRepository) CountDrawOrders(ctx context.Context, q revenue.CountQuery) (map[string]revenue.DrawOrderCount, error) {
+	startT, endT, err := dateBounds(q.StartDate, q.EndDate)
+	if err != nil {
+		return nil, err
+	}
+
+	timeCol := "o.pay_time"
+	if q.RevenueTimeBasis == revenue.TimeBasisOrderTime {
+		timeCol = "o.order_time"
+	}
+
+	tx := r.tx.WithContext(ctx).
+		Table("fact_orders AS o").
+		Where("o.is_paid = ? AND o.module IN ?", true, revenue.DrawModuleList).
+		Where(timeCol+" >= ? AND "+timeCol+" < ?", startT, endT)
+
+	if q.Stage != "" && q.Stage != revenue.StageAll {
+		tx = tx.Where("o.stage = ?", q.Stage)
+	}
+	if len(q.Channels) > 0 {
+		tx = tx.Where("o.channel IN ?", q.Channels)
+	}
+	if len(q.Modules) > 0 {
+		tx = tx.Where("o.module IN ?", q.Modules)
+	}
+
+	needItems := len(q.IPs) > 0 || len(q.Categories) > 0 || q.GroupBy == revenue.DimIP || q.GroupBy == revenue.DimCategory
+	if needItems {
+		tx = tx.Joins("INNER JOIN fact_order_items AS i ON i.order_id = o.id")
+		if len(q.IPs) > 0 {
+			tx = tx.Where("i.ip IN ?", q.IPs)
+		}
+		if len(q.Categories) > 0 {
+			tx = tx.Where("i.category IN ?", q.Categories)
+		}
+	}
+
+	type drawCntRow struct {
+		Grp        string `gorm:"column:grp"`
+		Paid       int    `gorm:"column:paid_cnt"`
+		Repurchase int    `gorm:"column:rep_cnt"`
+	}
+
+	if q.GroupBy == "" {
+		var row drawCntRow
+		err := tx.Select("COUNT(DISTINCT o.ext_order_id) AS paid_cnt, COUNT(DISTINCT CASE WHEN o.is_repurchase THEN o.ext_order_id END) AS rep_cnt").
+			Scan(&row).Error
+		if err != nil {
+			return nil, err
+		}
+		return map[string]revenue.DrawOrderCount{
+			"": {PaidOrders: row.Paid, RepurchaseOrders: row.Repurchase},
+		}, nil
+	}
+
+	var grpExpr string
+	switch q.GroupBy {
+	case "date":
+		grpExpr = "DATE_FORMAT(" + timeCol + ", '%Y-%m-%d')"
+	case revenue.DimChannel:
+		grpExpr = "o.channel"
+	case revenue.DimModule:
+		grpExpr = "COALESCE(NULLIF(o.module, ''), '" + revenue.DefaultModuleUnknown + "')"
+	case revenue.DimIP:
+		grpExpr = "COALESCE(NULLIF(i.ip, ''), '" + revenue.DefaultDimUnknown + "')"
+	case revenue.DimCategory:
+		grpExpr = "COALESCE(NULLIF(i.category, ''), '" + revenue.DefaultDimUnknown + "')"
+	default:
+		return nil, fmt.Errorf("unsupported group_by %q", q.GroupBy)
+	}
+
+	var rows []drawCntRow
+	if err := tx.Select(grpExpr + " AS grp, COUNT(DISTINCT o.ext_order_id) AS paid_cnt, COUNT(DISTINCT CASE WHEN o.is_repurchase THEN o.ext_order_id END) AS rep_cnt").
+		Group(grpExpr).
+		Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[string]revenue.DrawOrderCount, len(rows))
+	for _, row := range rows {
+		out[row.Grp] = revenue.DrawOrderCount{
+			PaidOrders:       row.Paid,
+			RepurchaseOrders: row.Repurchase,
+		}
 	}
 	return out, nil
 }

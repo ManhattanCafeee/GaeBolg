@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"sort"
+	"time"
 
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/db"
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/service/ingest"
@@ -233,7 +236,7 @@ func (r *GormRepository) UpsertRefundWithItems(ctx context.Context, refund *inge
 func (r *GormRepository) FindOrderTimesByExtID(ctx context.Context, channel, extOrderID string) (*ingest.OrderTimes, bool, error) {
 	var row db.FactOrder
 	err := r.tx.WithContext(ctx).
-		Select("order_time, pay_time, confirm_time, shipping_fee").
+		Select("order_time, pay_time, confirm_time, shipping_fee, module, buyer_key, is_paid").
 		Where("channel = ? AND ext_order_id = ?", channel, extOrderID).
 		First(&row).Error
 	if err != nil {
@@ -247,6 +250,9 @@ func (r *GormRepository) FindOrderTimesByExtID(ctx context.Context, channel, ext
 		PayTime:     row.PayTime,
 		ConfirmTime: row.ConfirmTime,
 		ShippingFee: row.ShippingFee,
+		Module:      row.Module,
+		BuyerKey:    row.BuyerKey,
+		IsPaid:      row.IsPaid,
 	}, true, nil
 }
 
@@ -320,4 +326,76 @@ func (r *GormRepository) LookupRefundReasonMapping(ctx context.Context, channel,
 		StdReason:      row.StdReason,
 		IsControllable: row.IsControllable,
 	}, nil
+}
+
+func (r *GormRepository) RecomputeBuyerDrawRepurchase(ctx context.Context, channel, buyerKey string) ([]string, error) {
+	if buyerKey == "" {
+		return nil, nil
+	}
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		loc = time.FixedZone("CST", 8*3600)
+	}
+
+	var changedDates []string
+	err = r.tx.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var rows []db.FactOrder
+		if err := tx.
+			Select("id, ext_order_id, order_time, pay_time, is_paid, is_repurchase, raw_json").
+			Where("channel = ? AND buyer_key = ? AND module IN ?", channel, buyerKey, ingest.DrawModuleList).
+			Find(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+
+		// Sort using DATETIME(3) millisecond-truncated pivot so tie-breaking matches persisted MySQL precision.
+		pivotOf := func(o db.FactOrder) time.Time {
+			if o.PayTime != nil && !o.PayTime.IsZero() {
+				return o.PayTime.Truncate(time.Millisecond)
+			}
+			return o.OrderTime.Truncate(time.Millisecond)
+		}
+		sort.Slice(rows, func(i, j int) bool {
+			pi, pj := pivotOf(rows[i]), pivotOf(rows[j])
+			if !pi.Equal(pj) {
+				return pi.Before(pj)
+			}
+			return rows[i].ExtOrderID < rows[j].ExtOrderID
+		})
+
+		dateSet := make(map[string]struct{})
+		seenPriorPaid := false
+		for _, row := range rows {
+			var desired bool
+			if row.IsPaid {
+				if explicitVal, ok := ingest.ExplicitRawRepurchase(json.RawMessage(row.RawJSON)); ok {
+					desired = explicitVal
+				} else {
+					desired = seenPriorPaid
+				}
+				seenPriorPaid = true
+			} else {
+				desired = false
+			}
+			if row.IsRepurchase != desired {
+				if err := tx.Model(&db.FactOrder{}).Where("id = ?", row.ID).Update("is_repurchase", desired).Error; err != nil {
+					return err
+				}
+				if !row.OrderTime.IsZero() && !ingest.IsSentinelTime(row.OrderTime) {
+					dateSet[row.OrderTime.In(loc).Format("2006-01-02")] = struct{}{}
+				}
+				if row.PayTime != nil && !row.PayTime.IsZero() && !ingest.IsSentinelTime(*row.PayTime) {
+					dateSet[row.PayTime.In(loc).Format("2006-01-02")] = struct{}{}
+				}
+			}
+		}
+		for d := range dateSet {
+			changedDates = append(changedDates, d)
+		}
+		sort.Strings(changedDates)
+		return nil
+	})
+	return changedDates, err
 }

@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	syncTriggerLockPrefix = "xhs:sync:trigger:"
+	syncTriggerLockPrefix = "sync:trigger:"
 	syncTriggerLockTTL    = 10 * time.Minute
 	dwsHTTPRebuildTimeout = 2 * time.Minute
 )
@@ -40,6 +40,7 @@ type SyncCheckpointOut struct {
 }
 
 type SyncTriggerIn struct {
+	Channel      string `json:"channel"       validate:"omitempty,oneof=xhs private_site"`
 	Mode         string `json:"mode"          validate:"required,oneof=inc backfill reconcile"`
 	SellerID     string `json:"seller_id"     validate:"max=64"`
 	From         string `json:"from"          validate:"max=64"`
@@ -49,12 +50,14 @@ type SyncTriggerIn struct {
 
 type SyncTriggerOut struct {
 	Accepted bool   `json:"accepted"`
+	Channel  string `json:"channel"`
 	Mode     string `json:"mode"`
 	SellerID string `json:"seller_id,omitempty"`
 	Message  string `json:"message"`
 }
 
 type RebuildDWSIn struct {
+	Channel   string `json:"channel"    validate:"omitempty,oneof=xhs private_site all"`
 	StartDate string `json:"start_date" validate:"required"`
 	EndDate   string `json:"end_date"   validate:"required"`
 }
@@ -103,8 +106,8 @@ func ListSyncCheckpoints(c fiber.Ctx) error {
 	return c.JSON(out)
 }
 
-// @Summary		Trigger Manual Xiaohongshu Sync
-// @Description	Validates parameters, acquires a Redis re-entry lock, and launches an asynchronous incremental, backfill, or reconcile sync task.
+// @Summary		Trigger Manual Channel Sync
+// @Description	Validates parameters, acquires an auto-renewing Redis re-entry lock, and launches an asynchronous incremental, backfill, or reconcile sync task for xhs or private_site.
 // @Tags			a-root-sync
 // @ID				Sync__trigger
 // @Accept			json
@@ -118,20 +121,40 @@ func ListSyncCheckpoints(c fiber.Ctx) error {
 // @Failure		503	{object}	fext.Fail
 // @Router			/root/api/v1/sync/trigger [post]
 func TriggerSync(c fiber.Ctx) error {
-	if !conf.App.XHSEnabled {
-		return &fext.Fail{
-			Status:  fiber.StatusServiceUnavailable,
-			Code:    internal.XHSDisabled,
-			Message: "Xiaohongshu integration is disabled",
-		}
-	}
-	if err := conf.App.ValidateXHSConfig(); err != nil {
-		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: err.Error()}
-	}
-
 	d, err := fext.BodyVarser[SyncTriggerIn](c)
 	if err != nil {
 		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: err.Error()}
+	}
+
+	channel := strings.ToLower(strings.TrimSpace(d.Channel))
+	if channel == "" {
+		channel = db.ChannelXHS
+	}
+	switch channel {
+	case db.ChannelXHS:
+		if !conf.App.XHSEnabled {
+			return &fext.Fail{
+				Status:  fiber.StatusServiceUnavailable,
+				Code:    internal.XHSDisabled,
+				Message: "Xiaohongshu integration is disabled",
+			}
+		}
+		if err := conf.App.ValidateXHSConfig(); err != nil {
+			return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: err.Error()}
+		}
+	case db.ChannelPrivateSite:
+		if !conf.App.PrivateSiteEnabled {
+			return &fext.Fail{
+				Status:  fiber.StatusServiceUnavailable,
+				Code:    internal.PrivateSiteDisabled,
+				Message: "Enterprise private-site integration is disabled",
+			}
+		}
+		if err := conf.App.ValidatePrivateSiteConfig(); err != nil {
+			return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: err.Error()}
+		}
+	default:
+		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: "channel must be xhs or private_site"}
 	}
 
 	mode := strings.ToLower(strings.TrimSpace(d.Mode))
@@ -165,27 +188,33 @@ func TriggerSync(c fiber.Ctx) error {
 	}
 
 	lockTarget := sellerID
-	if lockTarget == "" {
+	if channel == db.ChannelPrivateSite {
+		lockTarget = task.ResolvePrivateSiteSeller(sellerID)
+	} else if lockTarget == "" {
 		lockTarget = "all"
 	}
-	lockKey := fmt.Sprintf("%s%s:%s", syncTriggerLockPrefix, mode, lockTarget)
+	syncFailCode := internal.XHSSyncFailed
+	if channel == db.ChannelPrivateSite {
+		syncFailCode = internal.PrivateSiteSyncFailed
+	}
+	lockKey := fmt.Sprintf("%s%s:%s:%s", syncTriggerLockPrefix, channel, mode, lockTarget)
 	var unlock func(context.Context) error
 	if db.Rx != nil {
 		locker := ingeststore.NewRedisLocker(db.Rx)
 		var acquired bool
 		unlock, acquired, err = locker.TryLockWithRenew(c.Context(), lockKey, syncTriggerLockTTL)
 		if err != nil {
-			return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.XHSSyncFailed, Message: "Failed to acquire sync trigger lock", System: err}
+			return &fext.Fail{Status: fiber.StatusInternalServerError, Code: syncFailCode, Message: "Failed to acquire sync trigger lock", System: err}
 		}
 		if !acquired {
-			return &fext.Fail{Status: fiber.StatusConflict, Code: internal.XHSSyncLocked, Message: "A sync task with the same mode and seller is already running"}
+			return &fext.Fail{Status: fiber.StatusConflict, Code: internal.XHSSyncLocked, Message: "A sync task with the same channel, mode, and seller is already running"}
 		}
 	}
 
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				log.Errorf("[root][sync] panic in async sync mode=%s seller=%s: %v", mode, sellerID, r)
+				log.Errorf("[root][sync] panic in async sync channel=%s mode=%s seller=%s: %v", channel, mode, sellerID, r)
 			}
 			if unlock != nil {
 				_ = unlock(context.Background())
@@ -193,24 +222,37 @@ func TriggerSync(c fiber.Ctx) error {
 		}()
 
 		var runErr error
-		switch mode {
-		case "inc":
-			runErr = task.RunXHSIncremental(sellerID)
-		case "backfill":
-			runErr = task.RunXHSBackfill(sellerID, fromT, toT)
-		case "reconcile":
-			runErr = task.RunXHSReconcile(sellerID, lookback)
+		switch channel {
+		case db.ChannelXHS:
+			switch mode {
+			case "inc":
+				runErr = task.RunXHSIncremental(sellerID)
+			case "backfill":
+				runErr = task.RunXHSBackfill(sellerID, fromT, toT)
+			case "reconcile":
+				runErr = task.RunXHSReconcile(sellerID, lookback)
+			}
+		case db.ChannelPrivateSite:
+			switch mode {
+			case "inc":
+				runErr = task.RunPrivateSiteIncremental(sellerID)
+			case "backfill":
+				runErr = task.RunPrivateSiteBackfill(sellerID, fromT, toT)
+			case "reconcile":
+				runErr = task.RunPrivateSiteReconcile(sellerID, lookback)
+			}
 		}
 		if runErr != nil {
-			log.Errorf("[root][sync] async sync mode=%s seller=%s finished with error: %v", mode, sellerID, runErr)
+			log.Errorf("[root][sync] async sync channel=%s mode=%s seller=%s finished with error: %v", channel, mode, sellerID, runErr)
 		} else {
-			log.Infof("[root][sync] async sync mode=%s seller=%s completed", mode, sellerID)
+			log.Infof("[root][sync] async sync channel=%s mode=%s seller=%s completed", channel, mode, sellerID)
 		}
 	}()
 
 	fext.Status(c, fiber.StatusAccepted)
 	return c.JSON(SyncTriggerOut{
 		Accepted: true,
+		Channel:  channel,
 		Mode:     mode,
 		SellerID: sellerID,
 		Message:  "sync task accepted",
@@ -218,12 +260,12 @@ func TriggerSync(c fiber.Ctx) error {
 }
 
 // @Summary		Rebuild DWS Revenue Daily Table
-// @Description	Recomputes dws_revenue_daily for an inclusive YYYY-MM-DD date range (max 366 days) under a Redis distributed lock.
+// @Description	Recomputes dws_revenue_daily for an inclusive YYYY-MM-DD date range (max 366 days) for xhs, private_site, or all channels under a Redis distributed lock.
 // @Tags			a-root-sync
 // @ID				Sync__rebuildDws
 // @Accept			json
 // @Produce		json
-// @Param			data	body	RebuildDWSIn	true	"Date range to rebuild"
+// @Param			data	body	RebuildDWSIn	true	"Date range and optional channel to rebuild"
 // @Security		Bearer
 // @Success		200	{object}	RebuildDWSOut
 // @Failure		400	{object}	fext.Fail
@@ -247,20 +289,42 @@ func RebuildDWS(c fiber.Ctx) error {
 		}
 	}
 
+	channel := strings.ToLower(strings.TrimSpace(d.Channel))
+	if channel == "" {
+		channel = db.ChannelXHS
+	}
+	var targets []string
+	switch channel {
+	case db.ChannelXHS, db.ChannelPrivateSite:
+		targets = []string{channel}
+	case "all":
+		targets = []string{db.ChannelXHS, db.ChannelPrivateSite}
+	default:
+		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: "channel must be xhs, private_site, or all"}
+	}
+
 	ctx, cancel := context.WithTimeout(c.Context(), dwsHTTPRebuildTimeout)
 	defer cancel()
-	rows, err := task.RebuildXHSDWSDates(ctx, dates)
-	if err != nil {
-		if errors.Is(err, ingest.ErrSyncLocked) {
-			return &fext.Fail{Status: fiber.StatusConflict, Code: internal.XHSSyncLocked, Message: "DWS rebuild is already running", System: err}
+	totalRows := 0
+	for _, ch := range targets {
+		rows, rerr := task.RebuildChannelDWSDates(ctx, ch, dates)
+		if rerr != nil {
+			if errors.Is(rerr, ingest.ErrSyncLocked) {
+				return &fext.Fail{Status: fiber.StatusConflict, Code: internal.XHSSyncLocked, Message: "DWS rebuild is already running", System: rerr}
+			}
+			failCode := internal.XHSSyncFailed
+			if ch == db.ChannelPrivateSite {
+				failCode = internal.PrivateSiteSyncFailed
+			}
+			return &fext.Fail{Status: fiber.StatusInternalServerError, Code: failCode, Message: "DWS rebuild failed", System: rerr}
 		}
-		return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.XHSSyncFailed, Message: "DWS rebuild failed", System: err}
+		totalRows += rows
 	}
 	return c.JSON(RebuildDWSOut{
-		Channel:     db.ChannelXHS,
+		Channel:     channel,
 		StartDate:   dates[0],
 		EndDate:     dates[len(dates)-1],
 		Days:        len(dates),
-		RowsWritten: rows,
+		RowsWritten: totalRows,
 	})
 }

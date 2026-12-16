@@ -3,6 +3,7 @@ package conf
 import (
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strings"
 
@@ -136,6 +137,21 @@ type AppConf struct {
 	OpenAPISecretEncKey         string
 	OpenAPITimestampSkewSeconds int
 	OpenAPIDefaultRateLimitRPM  int
+
+	// private_site (enterprise private website internal REST API)
+	PrivateSiteEnabled          bool
+	PrivateSiteBaseURL          string
+	PrivateSiteAuthHeader       string
+	PrivateSiteAuthScheme       string
+	PrivateSiteAPIToken         string
+	PrivateSiteSellerID         string
+	PrivateSiteOrdersPath       string
+	PrivateSiteOrderDetailPath  string
+	PrivateSiteRefundsPath      string
+	PrivateSiteRefundDetailPath string
+	PrivateSiteAmountUnit       string
+	PrivateSiteQPSLimit         int
+	PrivateSiteTimeoutSeconds   int
 }
 
 func (a *AppConf) DebugMiddleware(c fiber.Ctx) error {
@@ -284,6 +300,30 @@ func LoadApp() {
 	App.OpenAPITimestampSkewSeconds = vipers.Get("open_api.timestamp_skew_seconds", 300)
 	App.OpenAPIDefaultRateLimitRPM = vipers.Get("open_api.default_rate_limit_rpm", 120)
 
+	// Enterprise private site internal API config
+	App.PrivateSiteEnabled = vipers.Get("private_site.enabled", false)
+	App.PrivateSiteBaseURL = strings.TrimRight(strings.TrimSpace(vipers.Get("private_site.base_url", "")), "/")
+	App.PrivateSiteAuthHeader = strings.TrimSpace(vipers.Get("private_site.auth_header", "Authorization"))
+	App.PrivateSiteAuthScheme = strings.TrimSpace(vipers.Get("private_site.auth_scheme", "Bearer"))
+	App.PrivateSiteAPIToken = strings.TrimSpace(vipers.Get("private_site.api_token", ""))
+	App.PrivateSiteSellerID = strings.TrimSpace(vipers.Get("private_site.seller_id", "default"))
+	if App.PrivateSiteSellerID == "" {
+		App.PrivateSiteSellerID = "default"
+	}
+	App.PrivateSiteOrdersPath = strings.TrimSpace(vipers.Get("private_site.orders_path", "/internal/v1/orders"))
+	App.PrivateSiteOrderDetailPath = strings.TrimSpace(vipers.Get("private_site.order_detail_path", ""))
+	App.PrivateSiteRefundsPath = strings.TrimSpace(vipers.Get("private_site.refunds_path", "/internal/v1/refunds"))
+	App.PrivateSiteRefundDetailPath = strings.TrimSpace(vipers.Get("private_site.refund_detail_path", ""))
+	App.PrivateSiteAmountUnit = strings.ToLower(strings.TrimSpace(vipers.Get("private_site.amount_unit", "yuan")))
+	App.PrivateSiteQPSLimit = vipers.Get("private_site.qps_limit", 10)
+	if App.PrivateSiteQPSLimit <= 0 {
+		App.PrivateSiteQPSLimit = 10
+	}
+	App.PrivateSiteTimeoutSeconds = vipers.Get("private_site.timeout_seconds", 15)
+	if App.PrivateSiteTimeoutSeconds <= 0 {
+		App.PrivateSiteTimeoutSeconds = 15
+	}
+
 	App.MkdirAll()
 	vipers.Validate(App)
 	if err := App.checkPlaceholders(); err != nil {
@@ -291,6 +331,9 @@ func LoadApp() {
 	}
 	if err := App.ValidateXHSConfig(); err != nil {
 		log.Fatalf("XHS config validation failed: %v", err)
+	}
+	if err := App.ValidatePrivateSiteConfig(); err != nil {
+		log.Fatalf("PrivateSite config validation failed: %v", err)
 	}
 	if err := App.ValidateRevenueConfig(); err != nil {
 		log.Fatalf("Revenue config validation failed: %v", err)
@@ -367,6 +410,17 @@ func (a *AppConf) checkPlaceholders() error {
 			field string
 			got   string
 		}{"open_api.secret_enc_key", a.OpenAPISecretEncKey})
+	}
+	if a.PrivateSiteEnabled {
+		secrets = append(secrets,
+			[]struct {
+				field string
+				got   string
+			}{
+				{"private_site.base_url", a.PrivateSiteBaseURL},
+				{"private_site.api_token", a.PrivateSiteAPIToken},
+			}...,
+		)
 	}
 	var bad []string
 	for _, s := range secrets {
@@ -481,4 +535,42 @@ func (a *AppConf) ValidateOpenAPIConfig() error {
 		return fmt.Errorf("open_api.default_rate_limit_rpm must be > 0, got %d", a.OpenAPIDefaultRateLimitRPM)
 	}
 	return nil
+}
+
+// ValidatePrivateSiteConfig validates enterprise private-site internal API settings when enabled.
+func (a *AppConf) ValidatePrivateSiteConfig() error {
+	if !a.PrivateSiteEnabled {
+		return nil
+	}
+	baseURL := strings.TrimSpace(a.PrivateSiteBaseURL)
+	if baseURL == "" {
+		return fmt.Errorf("private_site.base_url is required when private_site.enabled=true")
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("private_site.base_url must be a valid http(s) URL, got %q", a.PrivateSiteBaseURL)
+	}
+	if strings.TrimSpace(a.PrivateSiteAuthHeader) == "" {
+		return fmt.Errorf("private_site.auth_header is required when private_site.enabled=true")
+	}
+	if strings.TrimSpace(a.PrivateSiteAPIToken) == "" {
+		return fmt.Errorf("private_site.api_token is required when private_site.enabled=true")
+	}
+	if strings.TrimSpace(a.PrivateSiteOrdersPath) == "" {
+		return fmt.Errorf("private_site.orders_path is required when private_site.enabled=true")
+	}
+	if strings.TrimSpace(a.PrivateSiteRefundsPath) == "" {
+		return fmt.Errorf("private_site.refunds_path is required when private_site.enabled=true")
+	}
+	unit := strings.ToLower(strings.TrimSpace(a.PrivateSiteAmountUnit))
+	if unit != "yuan" && unit != "cent" {
+		return fmt.Errorf("private_site.amount_unit must be 'yuan' or 'cent', got %q", a.PrivateSiteAmountUnit)
+	}
+	if a.PrivateSiteQPSLimit <= 0 {
+		return fmt.Errorf("private_site.qps_limit must be > 0, got %d", a.PrivateSiteQPSLimit)
+	}
+	if a.PrivateSiteTimeoutSeconds <= 0 {
+		return fmt.Errorf("private_site.timeout_seconds must be > 0, got %d", a.PrivateSiteTimeoutSeconds)
+	}
+	return a.ValidateRevenueConfig()
 }
