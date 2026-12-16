@@ -105,4 +105,43 @@ func Setup(api fiber.Router) {
 	ipBan.Get("/", rp("ipban.view"), ListIpBans)
 	ipBan.Post("/", rp("ipban.manage"), BanIp)
 	ipBan.Post("/unban", rp("ipban.manage"), UnbanIp)
+
+	xhsGroup := api.Group("/xhs", mw, asm)
+	xhsGroup.Get("/auth-url", rp("xhs.manage"), GetXHSAuthURL)
+	xhsGroup.Post("/oauth/exchange", rp("xhs.manage"), ExchangeXHSOAuth)
+	xhsGroup.Post("/oauth/refresh/:sellerId", rp("xhs.manage"), RefreshXHSOAuth)
+	xhsGroup.Get("/shops", rp("xhs.view"), ListXHSShops)
+
+	syncGroup := api.Group("/sync", mw, asm)
+	syncGroup.Get("/checkpoints", rp("xhs.view"), ListSyncCheckpoints)
+	syncGroup.Post("/trigger", rp("xhs.sync"), TriggerSync)
+	syncGroup.Post("/rebuild-dws", rp("xhs.sync"), RebuildDWS)
+
+	revCfg := api.Group("/revenue-cfg", mw, asm)
+	revCfg.Get("/sku-mappings", rp("revenue_cfg.view"), ListSkuMappings)
+	revCfg.Get("/sku-mappings/unmapped", rp("revenue_cfg.view"), ListUnmappedSkus)
+	revCfg.Post("/sku-mappings", rp("revenue_cfg.manage"), UpsertSkuMapping)
+	revCfg.Put("/sku-mappings", rp("revenue_cfg.manage"), BatchUpsertSkuMappings)
+	revCfg.Put("/sku-mappings/:id", rp("revenue_cfg.manage"), UpdateSkuMapping)
+	revCfg.Delete("/sku-mappings/:id", rp("revenue_cfg.manage"), DeleteSkuMapping)
+
+	revCfg.Get("/refund-reasons", rp("revenue_cfg.view"), ListRefundReasons)
+	revCfg.Post("/refund-reasons", rp("revenue_cfg.manage"), UpsertRefundReason)
+	revCfg.Put("/refund-reasons", rp("revenue_cfg.manage"), BatchUpsertRefundReasons)
+	revCfg.Put("/refund-reasons/:id", rp("revenue_cfg.manage"), UpdateRefundReason)
+	revCfg.Delete("/refund-reasons/:id", rp("revenue_cfg.manage"), DeleteRefundReason)
+
+	revCfg.Get("/monthly-targets", rp("revenue_cfg.view"), ListMonthlyTargets)
+	revCfg.Post("/monthly-targets", rp("revenue_cfg.manage"), UpsertMonthlyTarget)
+	revCfg.Put("/monthly-targets", rp("revenue_cfg.manage"), BatchUpsertMonthlyTargets)
+	revCfg.Put("/monthly-targets/:id", rp("revenue_cfg.manage"), UpdateMonthlyTarget)
+	revCfg.Delete("/monthly-targets/:id", rp("revenue_cfg.manage"), DeleteMonthlyTarget)
+
+	openClients := api.Group("/open-clients", mw, asm)
+	openClients.Get("/", rp("open_client.view"), ListOpenClients)
+	openClients.Get("/:id", rp("open_client.view"), GetOpenClient)
+	openClients.Post("/", rp("open_client.manage"), CreateOpenClient)
+	openClients.Put("/:id", rp("open_client.manage"), UpdateOpenClient)
+	openClients.Post("/:id/rotate-secret", rp("open_client.manage"), RotateOpenClientSecret)
+	openClients.Delete("/:id", rp("open_client.manage"), DeleteOpenClient)
 }

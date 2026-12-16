@@ -151,6 +151,7 @@ service_fee_rate = "0.06"                                                 # esti
 
 
 [open_api]
-enabled = false
+enabled = false                      # true to enable /open/api/v1 M2M gateway
+secret_enc_key = "CHANGE_ME"         # AES-256-GCM key seed for encrypting open_api_clients.app_secret_enc at rest
 timestamp_skew_seconds = 300
 default_rate_limit_rpm = 120

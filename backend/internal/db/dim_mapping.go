@@ -3,6 +3,8 @@ package db
 import (
 	"github.com/natholdallas/natools4go/orms"
 	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Standard 7 refund reasons matching the revenue dashboard specification.
@@ -15,6 +17,22 @@ const (
 	StdReasonCSNegotiated = "客服协商退款"
 	StdReasonOther        = "其他"
 )
+
+// IsValidStdReason reports whether reason matches one of the 7 standard refund reason categories.
+func IsValidStdReason(reason string) bool {
+	switch reason {
+	case StdReasonDontWant,
+		StdReasonQualityIssue,
+		StdReasonWrongMissing,
+		StdReasonLogisticsDmg,
+		StdReasonSlowShipping,
+		StdReasonCSNegotiated,
+		StdReasonOther:
+		return true
+	default:
+		return false
+	}
+}
 
 // SkuDimMapping maps upstream channel item/SKU identifiers to business IP, category, module override, and unit cost.
 type SkuDimMapping struct {
@@ -34,6 +52,21 @@ func (SkuDimMapping) TableName() string {
 	return "sku_dim_mappings"
 }
 
+func UpsertSkuDimMapping(tx *gorm.DB, rec *SkuDimMapping) error {
+	return tx.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "channel"}, {Name: "ext_item_id"}, {Name: "ext_sku_code"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"erp_code",
+			"product_name",
+			"ip",
+			"category",
+			"module_override",
+			"unit_cost",
+			"updated_at",
+		}),
+	}).Create(rec).Error
+}
+
 // RefundReasonMapping maps upstream platform after-sale reason IDs to standard 7-category refund reasons.
 type RefundReasonMapping struct {
 	orms.Model[uint]
@@ -46,4 +79,16 @@ type RefundReasonMapping struct {
 
 func (RefundReasonMapping) TableName() string {
 	return "refund_reason_mappings"
+}
+
+func UpsertRefundReasonMapping(tx *gorm.DB, rec *RefundReasonMapping) error {
+	return tx.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "channel"}, {Name: "ext_reason_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"ext_reason_text",
+			"std_reason",
+			"is_controllable",
+			"updated_at",
+		}),
+	}).Create(rec).Error
 }

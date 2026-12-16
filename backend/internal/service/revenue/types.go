@@ -2,10 +2,14 @@ package revenue
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/shopspring/decimal"
 )
+
+// ErrInvalidInput marks caller input validation errors (mapped to HTTP 400).
+var ErrInvalidInput = errors.New("invalid input")
 
 // MetricKey identifies one of the 10 revenue & after-sales metrics (group: amount).
 type MetricKey string

@@ -71,6 +71,17 @@ func XHSExchangeAuthCode(code string) (*xhs.TokenRecord, error) {
 	return rt.tokens.ExchangeAndSave(ctx, strings.TrimSpace(code))
 }
 
+// XHSForceRefreshToken manually forces a token refresh for sellerID under the distributed refresh lock.
+func XHSForceRefreshToken(sellerID string) (*xhs.TokenRecord, error) {
+	rt, err := newXHSRuntime()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return rt.tokens.ForceRefresh(ctx, strings.TrimSpace(sellerID))
+}
+
 // XHSRefreshTokens proactively refreshes any active Xiaohongshu shop token within its 30-minute renewal window.
 func XHSRefreshTokens() {
 	if !conf.App.XHSEnabled {
@@ -406,6 +417,11 @@ func resolveXHSSellers(sellerID string) ([]string, error) {
 		ids = append(ids, a.SellerID)
 	}
 	return ids, nil
+}
+
+// ParseSyncTime parses YYYY-MM-DD (in Asia/Shanghai) or RFC3339 timestamps for sync windows.
+func ParseSyncTime(raw string, isEndDate bool) (time.Time, error) {
+	return parseCLITime(raw, isEndDate)
 }
 
 func parseCLITime(raw string, isEndDate bool) (time.Time, error) {

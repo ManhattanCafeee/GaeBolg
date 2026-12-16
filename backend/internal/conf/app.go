@@ -133,6 +133,7 @@ type AppConf struct {
 
 	// open_api (external M2M API gateway)
 	OpenAPIEnabled              bool
+	OpenAPISecretEncKey         string
 	OpenAPITimestampSkewSeconds int
 	OpenAPIDefaultRateLimitRPM  int
 }
@@ -279,6 +280,7 @@ func LoadApp() {
 
 	// Open API gateway config
 	App.OpenAPIEnabled = vipers.Get("open_api.enabled", false)
+	App.OpenAPISecretEncKey = vipers.Get("open_api.secret_enc_key", "")
 	App.OpenAPITimestampSkewSeconds = vipers.Get("open_api.timestamp_skew_seconds", 300)
 	App.OpenAPIDefaultRateLimitRPM = vipers.Get("open_api.default_rate_limit_rpm", 120)
 
@@ -360,6 +362,12 @@ func (a *AppConf) checkPlaceholders() error {
 			}...,
 		)
 	}
+	if a.OpenAPIEnabled {
+		secrets = append(secrets, struct {
+			field string
+			got   string
+		}{"open_api.secret_enc_key", a.OpenAPISecretEncKey})
+	}
 	var bad []string
 	for _, s := range secrets {
 		val := strings.TrimSpace(s.got)
@@ -440,10 +448,31 @@ func (a *AppConf) ValidateRevenueConfig() error {
 	return nil
 }
 
+// EffectiveOpenAPISecretEncKey returns the AES key seed for encrypting OpenAPI client HMAC secrets at rest.
+// Only falls back to JwtRoot in development mode (debug=true) when secret_enc_key is empty or a placeholder.
+// In production mode (debug=false), a dedicated non-placeholder open_api.secret_enc_key is strictly required.
+func (a *AppConf) EffectiveOpenAPISecretEncKey() (string, error) {
+	s := strings.TrimSpace(a.OpenAPISecretEncKey)
+	if !isPlaceholderValue(s) {
+		return s, nil
+	}
+	if a.Debug {
+		fallback := strings.TrimSpace(a.JwtRoot)
+		if fallback != "" {
+			return fallback, nil
+		}
+		return "", fmt.Errorf("open_api.secret_enc_key is unset and jwt.root fallback is empty")
+	}
+	return "", fmt.Errorf("open_api.secret_enc_key must be set to a non-placeholder value when debug=false")
+}
+
 // ValidateOpenAPIConfig validates external M2M Open API gateway settings when enabled.
 func (a *AppConf) ValidateOpenAPIConfig() error {
 	if !a.OpenAPIEnabled {
 		return nil
+	}
+	if _, err := a.EffectiveOpenAPISecretEncKey(); err != nil {
+		return err
 	}
 	if a.OpenAPITimestampSkewSeconds <= 0 {
 		return fmt.Errorf("open_api.timestamp_skew_seconds must be > 0, got %d", a.OpenAPITimestampSkewSeconds)

@@ -5,6 +5,7 @@ package internal
 const (
 	Unknown            = "err.unknown"
 	RecordNotFound     = "err.record.not.found"
+	RecordConflict     = "err.record.conflict"
 	CreateFailed       = "err.data.create"
 	UpdateFailed       = "err.data.update"
 	RemoveFailed       = "err.data.remove"
@@ -48,4 +49,18 @@ const (
 	XHSTokenExpired = "err.xhs.token.expired"
 	XHSSyncLocked   = "err.xhs.sync.locked"
 	XHSSyncFailed   = "err.xhs.sync.failed"
+
+	OpenAPIDisabled         = "err.open.disabled"
+	OpenAPIAuthMissing      = "err.open.auth.missing"
+	OpenAPITimestampInvalid = "err.open.timestamp.invalid"
+	OpenAPIClientInvalid    = "err.open.client.invalid"
+	OpenAPIClientDisabled   = "err.open.client.disabled"
+	OpenAPIIPForbidden      = "err.open.ip.forbidden"
+	OpenAPISignatureInvalid = "err.open.signature.invalid"
+	OpenAPINonceReplayed    = "err.open.nonce.replayed"
+	OpenAPIAuthUnavailable  = "err.open.auth.unavailable"
+	OpenAPIRateLimited      = "err.open.rate.limited"
+	OpenAPIScopeForbidden   = "err.open.scope.forbidden"
+	OpenAPIChannelForbidden = "err.open.channel.forbidden"
+	OpenAPICursorInvalid    = "err.open.cursor.invalid"
 )

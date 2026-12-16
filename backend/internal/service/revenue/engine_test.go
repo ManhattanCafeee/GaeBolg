@@ -2,8 +2,11 @@ package revenue
 
 import (
 	"context"
+	"errors"
+	"math"
 	"sort"
 	"testing"
+	"time"
 
 	"github.com/shopspring/decimal"
 )
@@ -605,5 +608,44 @@ func TestEngine_Filters(t *testing.T) {
 	}
 	if out.MinDate != "2026-12-01" || out.MaxDate != "2026-12-05" || len(out.Stages) != 3 || len(out.IPs) != 2 {
 		t.Fatalf("unexpected Filters output: %+v", out)
+	}
+}
+
+func TestEngine_Products_HugePageNoOverflow(t *testing.T) {
+	repo := &memRepo{
+		dws: []DwsRow{
+			{BizDate: "2026-12-01", Channel: ChannelXHS, Stage: StageBefore, ProductKey: "P1", ProductName: "Item 1", PaidOrders: 5, Revenue: d("100.00")},
+		},
+	}
+	eng := NewEngine(repo, DefaultEngineConfig())
+	out, err := eng.Products(context.Background(), Filter{StartDate: "2026-12-01", EndDate: "2026-12-01"}, ProductsRequest{
+		Metric:   MetricRevenue,
+		Page:     math.MaxInt/10 + 1,
+		PageSize: 20,
+	})
+	if err != nil {
+		t.Fatalf("Products with huge page failed: %v", err)
+	}
+	if len(out.Items) != 0 || out.Total != 1 {
+		t.Fatalf("expected empty page with total=1, got %+v", out)
+	}
+}
+
+func TestCalendar_DateErrorPreservesUnwrapChain(t *testing.T) {
+	_, err := ParseDate("2026-99-99")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected errors.Is(ErrInvalidInput), got %v", err)
+	}
+	var parseErr *time.ParseError
+	if !errors.As(err, &parseErr) {
+		t.Fatalf("expected errors.As(*time.ParseError), got %v", err)
+	}
+
+	_, merr := DaysInMonth("2026-99")
+	if !errors.Is(merr, ErrInvalidInput) || !errors.As(merr, &parseErr) {
+		t.Fatalf("DaysInMonth must preserve both ErrInvalidInput and *time.ParseError, got %v", merr)
 	}
 }

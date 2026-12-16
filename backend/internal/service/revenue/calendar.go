@@ -33,11 +33,11 @@ func ShanghaiLocation() *time.Location {
 func ParseDate(s string) (time.Time, error) {
 	trimmed := strings.TrimSpace(s)
 	if len(trimmed) != len(dateLayout) {
-		return time.Time{}, fmt.Errorf("invalid date %q: expected YYYY-MM-DD", s)
+		return time.Time{}, fmt.Errorf("%w: invalid date %q: expected YYYY-MM-DD", ErrInvalidInput, s)
 	}
 	t, err := time.ParseInLocation(dateLayout, trimmed, shanghaiLoc)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid date %q: %w", s, err)
+		return time.Time{}, fmt.Errorf("%w: invalid date %q: %w", ErrInvalidInput, s, err)
 	}
 	return t, nil
 }
@@ -53,7 +53,7 @@ func DateRange(startDate, endDate string) ([]string, error) {
 		return nil, err
 	}
 	if ed.Before(st) {
-		return nil, fmt.Errorf("end_date %s must be on or after start_date %s", endDate, startDate)
+		return nil, fmt.Errorf("%w: end_date %s must be on or after start_date %s", ErrInvalidInput, endDate, startDate)
 	}
 	var out []string
 	for cur := st; !cur.After(ed); cur = cur.AddDate(0, 0, 1) {
@@ -73,14 +73,14 @@ func ResolveFilter(f Filter) (*ResolvedFilter, error) {
 		return nil, fmt.Errorf("end_date: %w", err)
 	}
 	if ed.Before(st) {
-		return nil, fmt.Errorf("end_date (%s) must be on or after start_date (%s)", f.EndDate, f.StartDate)
+		return nil, fmt.Errorf("%w: end_date (%s) must be on or after start_date (%s)", ErrInvalidInput, f.EndDate, f.StartDate)
 	}
 	curDates, err := DateRange(st.Format(dateLayout), ed.Format(dateLayout))
 	if err != nil {
 		return nil, err
 	}
 	if len(curDates) > MaxRangeDays {
-		return nil, fmt.Errorf("date range spans %d days, exceeding maximum %d days", len(curDates), MaxRangeDays)
+		return nil, fmt.Errorf("%w: date range spans %d days, exceeding maximum %d days", ErrInvalidInput, len(curDates), MaxRangeDays)
 	}
 
 	cStartStr := strings.TrimSpace(f.CompareStart)
@@ -100,10 +100,10 @@ func ResolveFilter(f Filter) (*ResolvedFilter, error) {
 			return nil, fmt.Errorf("compare_end: %w", err)
 		}
 		if cmpEd.Before(cmpSt) {
-			return nil, fmt.Errorf("compare_end (%s) must be on or after compare_start (%s)", cEndStr, cStartStr)
+			return nil, fmt.Errorf("%w: compare_end (%s) must be on or after compare_start (%s)", ErrInvalidInput, cEndStr, cStartStr)
 		}
 	default:
-		return nil, fmt.Errorf("compare_start and compare_end must either both be set or both be omitted")
+		return nil, fmt.Errorf("%w: compare_start and compare_end must either both be set or both be omitted", ErrInvalidInput)
 	}
 
 	cmpDates, err := DateRange(cmpSt.Format(dateLayout), cmpEd.Format(dateLayout))
@@ -111,7 +111,7 @@ func ResolveFilter(f Filter) (*ResolvedFilter, error) {
 		return nil, err
 	}
 	if len(cmpDates) > MaxRangeDays {
-		return nil, fmt.Errorf("compare date range spans %d days, exceeding maximum %d days", len(cmpDates), MaxRangeDays)
+		return nil, fmt.Errorf("%w: compare date range spans %d days, exceeding maximum %d days", ErrInvalidInput, len(cmpDates), MaxRangeDays)
 	}
 
 	stage := strings.ToLower(strings.TrimSpace(f.Stage))
@@ -119,7 +119,7 @@ func ResolveFilter(f Filter) (*ResolvedFilter, error) {
 		stage = StageAll
 	}
 	if stage != StageAll && stage != StageBefore && stage != StageAfter {
-		return nil, fmt.Errorf("invalid stage %q: want all | before | after", f.Stage)
+		return nil, fmt.Errorf("%w: invalid stage %q: want all | before | after", ErrInvalidInput, f.Stage)
 	}
 
 	return &ResolvedFilter{
@@ -162,7 +162,7 @@ func cleanStringSlice(in []string) []string {
 func DaysInMonth(yyyyMM string) (int, error) {
 	t, err := time.ParseInLocation("2006-01", strings.TrimSpace(yyyyMM), shanghaiLoc)
 	if err != nil {
-		return 0, fmt.Errorf("invalid month %q: %w", yyyyMM, err)
+		return 0, fmt.Errorf("%w: invalid month %q: %w", ErrInvalidInput, yyyyMM, err)
 	}
 	nextMonth := t.AddDate(0, 1, 0)
 	return nextMonth.AddDate(0, 0, -1).Day(), nil

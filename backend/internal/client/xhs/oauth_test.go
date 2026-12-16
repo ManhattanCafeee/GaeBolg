@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -230,5 +231,35 @@ func TestTokenManagerRefreshTokenExpiredMarksStatus(t *testing.T) {
 	stored, _ := store.GetToken(context.Background(), "seller-exp")
 	if stored.Status != "expired" {
 		t.Fatalf("expected stored status=expired, got %q", stored.Status)
+	}
+}
+
+func TestBuildAuthURL(t *testing.T) {
+	prodURL, err := BuildAuthURL(DefaultGateway, "app-123", "https://example.org/cb", "st-1")
+	if err != nil {
+		t.Fatalf("BuildAuthURL prod failed: %v", err)
+	}
+	if !strings.HasPrefix(prodURL, DefaultAuthBaseURL+"?") ||
+		!strings.Contains(prodURL, "appId=app-123") ||
+		!strings.Contains(prodURL, "redirectUri=https%3A%2F%2Fexample.org%2Fcb") ||
+		!strings.Contains(prodURL, "state=st-1") {
+		t.Fatalf("unexpected prod auth url: %s", prodURL)
+	}
+
+	sitURL, err := BuildAuthURL("http://ark.sit.xiaohongshu.com/ark/open_api/v3/common_controller", "app-123", "https://example.org/cb", "")
+	if err != nil {
+		t.Fatalf("BuildAuthURL sandbox failed: %v", err)
+	}
+	if !strings.HasPrefix(sitURL, SandboxAuthBaseURL+"?") ||
+		!strings.Contains(sitURL, "redirectUri=https%3A%2F%2Fexample.org%2Fcb") ||
+		strings.Contains(sitURL, "state=") {
+		t.Fatalf("unexpected sandbox auth url: %s", sitURL)
+	}
+
+	if _, err := BuildAuthURL(DefaultGateway, "", "https://example.org/cb", ""); err == nil {
+		t.Fatal("expected error for empty appID")
+	}
+	if _, err := BuildAuthURL(DefaultGateway, "app-123", "", ""); err == nil {
+		t.Fatal("expected error for empty redirectURI")
 	}
 }

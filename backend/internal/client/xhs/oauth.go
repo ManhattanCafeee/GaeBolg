@@ -5,12 +5,17 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
+	"strings"
 	"time"
 )
 
 const (
 	MethodGetAccessToken = "oauth.getAccessToken"
 	MethodRefreshToken   = "oauth.refreshToken"
+
+	DefaultAuthBaseURL = "https://ark.xiaohongshu.com/ark/authorization"
+	SandboxAuthBaseURL = "https://ark.sit.xiaohongshu.com/ark/authorization"
 
 	// Official Xiaohongshu OAuth2 refresh rule:
 	// Refreshing when remaining accessToken lifetime > 30 minutes returns unchanged tokens.
@@ -62,6 +67,30 @@ type OAuthTokenResp struct {
 	RefreshTokenExpiresAt int64  `json:"refreshTokenExpiresAt"` // milliseconds
 	SellerID              string `json:"sellerId"`
 	SellerName            string `json:"sellerName"`
+}
+
+// BuildAuthURL constructs the Xiaohongshu self-developed app merchant OAuth2 authorization URL.
+// It automatically selects the sandbox authorization host when gateway points to ark.sit.xiaohongshu.com.
+func BuildAuthURL(gateway, appID, redirectURI, state string) (string, error) {
+	appID = strings.TrimSpace(appID)
+	redirectURI = strings.TrimSpace(redirectURI)
+	if appID == "" {
+		return "", fmt.Errorf("xhs appId is required")
+	}
+	if redirectURI == "" {
+		return "", fmt.Errorf("xhs redirectUri is required")
+	}
+	baseURL := DefaultAuthBaseURL
+	if strings.Contains(strings.ToLower(strings.TrimSpace(gateway)), "ark.sit.xiaohongshu.com") {
+		baseURL = SandboxAuthBaseURL
+	}
+	q := url.Values{}
+	q.Set("appId", appID)
+	q.Set("redirectUri", redirectURI)
+	if st := strings.TrimSpace(state); st != "" {
+		q.Set("state", st)
+	}
+	return baseURL + "?" + q.Encode(), nil
 }
 
 // ExchangeCode exchanges a merchant OAuth2 callback code (TTL 10 min) for access & refresh tokens.

@@ -1,0 +1,266 @@
+package root
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/conf"
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/db"
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/service/ingest"
+	ingeststore "github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/service/ingest/store"
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/service/revenue"
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/srv/internal"
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/task"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/log"
+	"github.com/natholdallas/natools4go/fext"
+)
+
+const (
+	syncTriggerLockPrefix = "xhs:sync:trigger:"
+	syncTriggerLockTTL    = 10 * time.Minute
+	dwsHTTPRebuildTimeout = 2 * time.Minute
+)
+
+type SyncCheckpointOut struct {
+	ID         uint           `json:"id"`
+	Channel    string         `json:"channel"`
+	SellerID   string         `json:"seller_id"`
+	BizType    db.SyncBizType `json:"biz_type"`
+	CursorTime *time.Time     `json:"cursor_time,omitempty"`
+	LastRunAt  *time.Time     `json:"last_run_at,omitempty"`
+	LastStatus db.SyncStatus  `json:"last_status"`
+	LastCount  int            `json:"last_count"`
+	LastError  string         `json:"last_error,omitempty"`
+	UpdatedAt  time.Time      `json:"updated_at"`
+}
+
+type SyncTriggerIn struct {
+	Mode         string `json:"mode"          validate:"required,oneof=inc backfill reconcile"`
+	SellerID     string `json:"seller_id"     validate:"max=64"`
+	From         string `json:"from"          validate:"max=64"`
+	To           string `json:"to"            validate:"max=64"`
+	LookbackDays int    `json:"lookback_days" validate:"gte=0,lte=90"`
+}
+
+type SyncTriggerOut struct {
+	Accepted bool   `json:"accepted"`
+	Mode     string `json:"mode"`
+	SellerID string `json:"seller_id,omitempty"`
+	Message  string `json:"message"`
+}
+
+type RebuildDWSIn struct {
+	StartDate string `json:"start_date" validate:"required"`
+	EndDate   string `json:"end_date"   validate:"required"`
+}
+
+type RebuildDWSOut struct {
+	Channel     string `json:"channel"`
+	StartDate   string `json:"start_date"`
+	EndDate     string `json:"end_date"`
+	Days        int    `json:"days"`
+	RowsWritten int    `json:"rows_written"`
+}
+
+// @Summary		List Sync Checkpoints
+// @Description	Lists ingestion watermarks, last execution statuses, and errors across channels and sellers.
+// @Tags			a-root-sync
+// @ID				Sync__listCheckpoints
+// @Produce		json
+// @Param			channel		query	string	false	"Channel filter"
+// @Param			seller_id	query	string	false	"Seller ID filter"
+// @Security		Bearer
+// @Success		200	{array}		SyncCheckpointOut
+// @Failure		500	{object}	fext.Fail
+// @Router			/root/api/v1/sync/checkpoints [get]
+func ListSyncCheckpoints(c fiber.Ctx) error {
+	channel := strings.TrimSpace(c.Query("channel"))
+	sellerID := strings.TrimSpace(c.Query("seller_id"))
+	list, err := db.ListSyncCheckpoints(db.Tx, channel, sellerID)
+	if err != nil {
+		return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.OperationFailed, Message: "Failed to list sync checkpoints", System: err}
+	}
+	out := make([]SyncCheckpointOut, len(list))
+	for i, cp := range list {
+		out[i] = SyncCheckpointOut{
+			ID:         cp.ID,
+			Channel:    cp.Channel,
+			SellerID:   cp.SellerID,
+			BizType:    cp.BizType,
+			CursorTime: cp.CursorTime,
+			LastRunAt:  cp.LastRunAt,
+			LastStatus: cp.LastStatus,
+			LastCount:  cp.LastCount,
+			LastError:  cp.LastError,
+			UpdatedAt:  cp.UpdatedAt,
+		}
+	}
+	return c.JSON(out)
+}
+
+// @Summary		Trigger Manual Xiaohongshu Sync
+// @Description	Validates parameters, acquires a Redis re-entry lock, and launches an asynchronous incremental, backfill, or reconcile sync task.
+// @Tags			a-root-sync
+// @ID				Sync__trigger
+// @Accept			json
+// @Produce		json
+// @Param			data	body	SyncTriggerIn	true	"Sync trigger parameters"
+// @Security		Bearer
+// @Success		202	{object}	SyncTriggerOut
+// @Failure		400	{object}	fext.Fail
+// @Failure		409	{object}	fext.Fail
+// @Failure		500	{object}	fext.Fail
+// @Failure		503	{object}	fext.Fail
+// @Router			/root/api/v1/sync/trigger [post]
+func TriggerSync(c fiber.Ctx) error {
+	if !conf.App.XHSEnabled {
+		return &fext.Fail{
+			Status:  fiber.StatusServiceUnavailable,
+			Code:    internal.XHSDisabled,
+			Message: "Xiaohongshu integration is disabled",
+		}
+	}
+	if err := conf.App.ValidateXHSConfig(); err != nil {
+		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: err.Error()}
+	}
+
+	d, err := fext.BodyVarser[SyncTriggerIn](c)
+	if err != nil {
+		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: err.Error()}
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(d.Mode))
+	sellerID := strings.TrimSpace(d.SellerID)
+
+	var fromT, toT time.Time
+	if mode == "backfill" {
+		fromT, err = task.ParseSyncTime(d.From, false)
+		if err != nil {
+			return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: fmt.Sprintf("invalid from: %v", err)}
+		}
+		toT, err = task.ParseSyncTime(d.To, true)
+		if err != nil {
+			return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: fmt.Sprintf("invalid to: %v", err)}
+		}
+		if !toT.After(fromT) {
+			return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: "to must be after from"}
+		}
+		if toT.Sub(fromT) > time.Duration(revenue.MaxRangeDays)*24*time.Hour {
+			return &fext.Fail{
+				Status:  fiber.StatusBadRequest,
+				Code:    internal.InvalidData,
+				Message: fmt.Sprintf("backfill range must not exceed %d days", revenue.MaxRangeDays),
+			}
+		}
+	}
+
+	lookback := d.LookbackDays
+	if lookback <= 0 {
+		lookback = ingest.DefaultLookback
+	}
+
+	lockTarget := sellerID
+	if lockTarget == "" {
+		lockTarget = "all"
+	}
+	lockKey := fmt.Sprintf("%s%s:%s", syncTriggerLockPrefix, mode, lockTarget)
+	var unlock func(context.Context) error
+	if db.Rx != nil {
+		locker := ingeststore.NewRedisLocker(db.Rx)
+		var acquired bool
+		unlock, acquired, err = locker.TryLockWithRenew(c.Context(), lockKey, syncTriggerLockTTL)
+		if err != nil {
+			return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.XHSSyncFailed, Message: "Failed to acquire sync trigger lock", System: err}
+		}
+		if !acquired {
+			return &fext.Fail{Status: fiber.StatusConflict, Code: internal.XHSSyncLocked, Message: "A sync task with the same mode and seller is already running"}
+		}
+	}
+
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Errorf("[root][sync] panic in async sync mode=%s seller=%s: %v", mode, sellerID, r)
+			}
+			if unlock != nil {
+				_ = unlock(context.Background())
+			}
+		}()
+
+		var runErr error
+		switch mode {
+		case "inc":
+			runErr = task.RunXHSIncremental(sellerID)
+		case "backfill":
+			runErr = task.RunXHSBackfill(sellerID, fromT, toT)
+		case "reconcile":
+			runErr = task.RunXHSReconcile(sellerID, lookback)
+		}
+		if runErr != nil {
+			log.Errorf("[root][sync] async sync mode=%s seller=%s finished with error: %v", mode, sellerID, runErr)
+		} else {
+			log.Infof("[root][sync] async sync mode=%s seller=%s completed", mode, sellerID)
+		}
+	}()
+
+	fext.Status(c, fiber.StatusAccepted)
+	return c.JSON(SyncTriggerOut{
+		Accepted: true,
+		Mode:     mode,
+		SellerID: sellerID,
+		Message:  "sync task accepted",
+	})
+}
+
+// @Summary		Rebuild DWS Revenue Daily Table
+// @Description	Recomputes dws_revenue_daily for an inclusive YYYY-MM-DD date range (max 366 days) under a Redis distributed lock.
+// @Tags			a-root-sync
+// @ID				Sync__rebuildDws
+// @Accept			json
+// @Produce		json
+// @Param			data	body	RebuildDWSIn	true	"Date range to rebuild"
+// @Security		Bearer
+// @Success		200	{object}	RebuildDWSOut
+// @Failure		400	{object}	fext.Fail
+// @Failure		409	{object}	fext.Fail
+// @Failure		500	{object}	fext.Fail
+// @Router			/root/api/v1/sync/rebuild-dws [post]
+func RebuildDWS(c fiber.Ctx) error {
+	d, err := fext.BodyVarser[RebuildDWSIn](c)
+	if err != nil {
+		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: err.Error()}
+	}
+	dates, err := revenue.DateRange(d.StartDate, d.EndDate)
+	if err != nil {
+		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: err.Error()}
+	}
+	if len(dates) > revenue.MaxRangeDays {
+		return &fext.Fail{
+			Status:  fiber.StatusBadRequest,
+			Code:    internal.InvalidData,
+			Message: fmt.Sprintf("date range spans %d days, exceeding maximum %d days", len(dates), revenue.MaxRangeDays),
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(c.Context(), dwsHTTPRebuildTimeout)
+	defer cancel()
+	rows, err := task.RebuildXHSDWSDates(ctx, dates)
+	if err != nil {
+		if errors.Is(err, ingest.ErrSyncLocked) {
+			return &fext.Fail{Status: fiber.StatusConflict, Code: internal.XHSSyncLocked, Message: "DWS rebuild is already running", System: err}
+		}
+		return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.XHSSyncFailed, Message: "DWS rebuild failed", System: err}
+	}
+	return c.JSON(RebuildDWSOut{
+		Channel:     db.ChannelXHS,
+		StartDate:   dates[0],
+		EndDate:     dates[len(dates)-1],
+		Days:        len(dates),
+		RowsWritten: rows,
+	})
+}

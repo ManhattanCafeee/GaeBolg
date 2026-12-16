@@ -88,7 +88,7 @@ func (e *Engine) Summary(ctx context.Context, f Filter) (*SummaryOut, error) {
 // Trend computes single-metric time series with day-index alignment and cumulative mode for targetRate/gapAttr.
 func (e *Engine) Trend(ctx context.Context, f Filter, metric MetricKey) (*TrendOut, error) {
 	if !IsValidMetric(metric) {
-		return nil, fmt.Errorf("unsupported metric %q", metric)
+		return nil, fmt.Errorf("%w: unsupported metric %q", ErrInvalidInput, metric)
 	}
 	rf, err := ResolveFilter(f)
 	if err != nil {
@@ -177,18 +177,18 @@ func (e *Engine) Trend(ctx context.Context, f Filter, metric MetricKey) (*TrendO
 // Breakdown aggregates a single metric by channel, ip, category, or module in summary or trend view.
 func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) (*BreakdownOut, error) {
 	if !IsValidMetric(req.Metric) {
-		return nil, fmt.Errorf("unsupported metric %q", req.Metric)
+		return nil, fmt.Errorf("%w: unsupported metric %q", ErrInvalidInput, req.Metric)
 	}
 	dim := strings.ToLower(strings.TrimSpace(req.Dim))
 	if dim != DimChannel && dim != DimIP && dim != DimCategory && dim != DimModule {
-		return nil, fmt.Errorf("invalid dim %q: want channel | ip | category | module", req.Dim)
+		return nil, fmt.Errorf("%w: invalid dim %q: want channel | ip | category | module", ErrInvalidInput, req.Dim)
 	}
 	view := strings.ToLower(strings.TrimSpace(req.View))
 	if view == "" {
 		view = ViewSummary
 	}
 	if view != ViewSummary && view != ViewTrend {
-		return nil, fmt.Errorf("invalid view %q: want summary | trend", req.View)
+		return nil, fmt.Errorf("%w: invalid view %q: want summary | trend", ErrInvalidInput, req.View)
 	}
 	topN := req.TopN
 	if topN <= 0 {
@@ -394,7 +394,7 @@ func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) 
 // Products ranks products by a single metric with MIN_SAMPLE filtering for ratio metrics, keyword search, and pagination.
 func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*ProductsOut, error) {
 	if !IsValidMetric(req.Metric) {
-		return nil, fmt.Errorf("unsupported metric %q", req.Metric)
+		return nil, fmt.Errorf("%w: unsupported metric %q", ErrInvalidInput, req.Metric)
 	}
 	rf, err := ResolveFilter(f)
 	if err != nil {
@@ -614,8 +614,8 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 	}
 
 	total := len(matched)
-	start := (page - 1) * pageSize
-	if start >= total {
+	outOfRange := total == 0 || page-1 > (total-1)/pageSize
+	if outOfRange {
 		reason := ""
 		if req.Metric == MetricGrossProfit && totalUnfiltered == 0 && len(curRows) > 0 {
 			reason = "missing_unit_cost"
@@ -632,6 +632,7 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 			Items:           []ProductItem{},
 		}, nil
 	}
+	start := (page - 1) * pageSize
 	end := start + pageSize
 	if end > total {
 		end = total
@@ -655,7 +656,7 @@ func (e *Engine) RefundAnalysis(ctx context.Context, f Filter, metric MetricKey)
 		metric = MetricRefundAmount
 	}
 	if metric != MetricRefundOrders && metric != MetricRefundAmount && metric != MetricNetRefundRate {
-		return nil, fmt.Errorf("invalid refund-analysis metric %q: want refundOrders | refundAmount | netRefundRate", metric)
+		return nil, fmt.Errorf("%w: invalid refund-analysis metric %q: want refundOrders | refundAmount | netRefundRate", ErrInvalidInput, metric)
 	}
 	rf, err := ResolveFilter(f)
 	if err != nil {

@@ -5,6 +5,8 @@ import (
 
 	"github.com/natholdallas/natools4go/orms"
 	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type MonthlyTargetSource string
@@ -27,4 +29,17 @@ type MonthlyTarget struct {
 
 func (MonthlyTarget) TableName() string {
 	return "monthly_targets"
+}
+
+func UpsertMonthlyTarget(tx *gorm.DB, rec *MonthlyTarget) error {
+	return tx.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "month"}, {Name: "channel"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"target_amount",
+			"plan_name",
+			"source",
+			"synced_at",
+			"updated_at",
+		}),
+	}).Create(rec).Error
 }

@@ -139,6 +139,23 @@ func TestCheckPlaceholders(t *testing.T) {
 			t.Fatalf("XHS disabled should skip detection, got: %v", err)
 		}
 	})
+	t.Run("OpenAPI enabled: placeholder secret_enc_key errors", func(t *testing.T) {
+		c := realConf()
+		c.OpenAPIEnabled = true
+		c.OpenAPISecretEncKey = "CHANGE_ME"
+		err := c.checkPlaceholders()
+		if err == nil || !strings.Contains(err.Error(), "open_api.secret_enc_key") {
+			t.Fatalf("expected open_api.secret_enc_key placeholder error, got: %v", err)
+		}
+	})
+	t.Run("OpenAPI disabled: placeholder secret_enc_key passes", func(t *testing.T) {
+		c := realConf()
+		c.OpenAPIEnabled = false
+		c.OpenAPISecretEncKey = "CHANGE_ME"
+		if err := c.checkPlaceholders(); err != nil {
+			t.Fatalf("OpenAPI disabled should skip detection, got: %v", err)
+		}
+	})
 }
 
 func TestEffectiveXHSTokenEncSecret(t *testing.T) {
@@ -222,15 +239,55 @@ func TestValidateXHSConfig(t *testing.T) {
 	}
 }
 
+func TestEffectiveOpenAPISecretEncKey(t *testing.T) {
+	t.Run("real secret returned in both debug and prod", func(t *testing.T) {
+		for _, dbg := range []bool{true, false} {
+			c := &AppConf{Debug: dbg, JwtRoot: "jwt-root-key", OpenAPISecretEncKey: "  my-openapi-enc-key  "}
+			got, err := c.EffectiveOpenAPISecretEncKey()
+			if err != nil || got != "my-openapi-enc-key" {
+				t.Fatalf("debug=%v: got (%q, %v), want (my-openapi-enc-key, nil)", dbg, got, err)
+			}
+		}
+	})
+	t.Run("dev mode falls back to JwtRoot when empty or placeholder", func(t *testing.T) {
+		for _, raw := range []string{"", "   ", "CHANGE_ME", "changeme"} {
+			c := &AppConf{Debug: true, JwtRoot: "dev-jwt-root", OpenAPISecretEncKey: raw}
+			got, err := c.EffectiveOpenAPISecretEncKey()
+			if err != nil || got != "dev-jwt-root" {
+				t.Fatalf("raw=%q: got (%q, %v), want (dev-jwt-root, nil)", raw, got, err)
+			}
+		}
+	})
+	t.Run("prod mode rejects empty, whitespace, or placeholder without falling back", func(t *testing.T) {
+		for _, raw := range []string{"", "   ", "CHANGE_ME", "changeme"} {
+			c := &AppConf{Debug: false, JwtRoot: "prod-jwt-root", OpenAPISecretEncKey: raw}
+			if got, err := c.EffectiveOpenAPISecretEncKey(); err == nil {
+				t.Fatalf("raw=%q: expected error in prod mode, got %q", raw, got)
+			}
+		}
+	})
+}
+
 func TestValidateOpenAPIConfig(t *testing.T) {
 	c := &AppConf{OpenAPIEnabled: false}
 	if err := c.ValidateOpenAPIConfig(); err != nil {
 		t.Fatalf("disabled OpenAPI config should pass, got: %v", err)
 	}
-	c = &AppConf{OpenAPIEnabled: true, OpenAPITimestampSkewSeconds: 300, OpenAPIDefaultRateLimitRPM: 120}
+	c = &AppConf{
+		Debug:                       false,
+		OpenAPIEnabled:              true,
+		OpenAPISecretEncKey:         "real-openapi-enc-key",
+		OpenAPITimestampSkewSeconds: 300,
+		OpenAPIDefaultRateLimitRPM:  120,
+	}
 	if err := c.ValidateOpenAPIConfig(); err != nil {
 		t.Fatalf("valid OpenAPI config should pass, got: %v", err)
 	}
+	c.OpenAPISecretEncKey = "CHANGE_ME"
+	if err := c.ValidateOpenAPIConfig(); err == nil {
+		t.Fatal("expected error for placeholder secret_enc_key in prod")
+	}
+	c.OpenAPISecretEncKey = "real-openapi-enc-key"
 	c.OpenAPITimestampSkewSeconds = 0
 	if err := c.ValidateOpenAPIConfig(); err == nil {
 		t.Fatal("expected error for timestamp_skew_seconds <= 0")

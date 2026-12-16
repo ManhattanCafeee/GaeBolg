@@ -57,6 +57,16 @@ func ListActiveChannelApps(tx *gorm.DB, channel string) ([]ChannelApp, error) {
 	return list, err
 }
 
+func ListChannelApps(tx *gorm.DB, channel string) ([]ChannelApp, error) {
+	var list []ChannelApp
+	q := tx.Model(&ChannelApp{})
+	if channel != "" {
+		q = q.Where("channel = ?", channel)
+	}
+	err := q.Order("id asc").Find(&list).Error
+	return list, err
+}
+
 func UpsertChannelApp(tx *gorm.DB, rec *ChannelApp) error {
 	return tx.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "channel"}, {Name: "seller_id"}},

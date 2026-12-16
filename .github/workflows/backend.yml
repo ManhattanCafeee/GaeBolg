@@ -67,10 +67,12 @@ jobs:
         run: go build ./...
 
       - name: Configure from example
-        run: cp conf.example.toml conf.toml
+        run: |
+          cp conf.example.toml conf.toml
+          sed -i '/^\[open_api\]/,/^\[/ s/^enabled = false/enabled = true/' conf.toml
 
       - name: Integration tests (boot server + go test ./tests/)
         run: go run main.go -httpTest
 
       - name: Unit tests
-        run: go test -race ./internal/auth/ ./internal/client/... ./internal/conf/ ./internal/service/ingest/ ./internal/service/revenue/ ./internal/task/
+        run: go test -race ./internal/auth/ ./internal/client/... ./internal/conf/ ./internal/service/ingest/ ./internal/service/revenue/ ./internal/srv/open/... ./internal/task/

@@ -10,7 +10,28 @@ type OpenAPIClientStatus string
 const (
 	OpenAPIClientStatusActive   OpenAPIClientStatus = "active"
 	OpenAPIClientStatusDisabled OpenAPIClientStatus = "disabled"
+
+	OpenScopeRevenueRead = "revenue.read"
+	OpenScopeSyncOrders  = "sync.orders"
+	OpenScopeSyncRefunds = "sync.refunds"
 )
+
+// AllOpenScopes enumerates all supported M2M Open API scopes.
+var AllOpenScopes = []string{
+	OpenScopeRevenueRead,
+	OpenScopeSyncOrders,
+	OpenScopeSyncRefunds,
+}
+
+// IsValidOpenScope reports whether scope is a supported M2M Open API scope.
+func IsValidOpenScope(scope string) bool {
+	switch scope {
+	case OpenScopeRevenueRead, OpenScopeSyncOrders, OpenScopeSyncRefunds:
+		return true
+	default:
+		return false
+	}
+}
 
 // OpenAPIClient stores M2M credentials and authorization scopes for downstream consumers.
 type OpenAPIClient struct {
@@ -34,4 +55,16 @@ func GetOpenAPIClientByAppKey(tx *gorm.DB, appKey string) (OpenAPIClient, error)
 	var c OpenAPIClient
 	err := tx.Where("app_key = ?", appKey).First(&c).Error
 	return c, err
+}
+
+func GetOpenAPIClient(tx *gorm.DB, id uint) (OpenAPIClient, error) {
+	var c OpenAPIClient
+	err := tx.Where("id = ?", id).First(&c).Error
+	return c, err
+}
+
+func ListOpenAPIClients(tx *gorm.DB) ([]OpenAPIClient, error) {
+	var list []OpenAPIClient
+	err := tx.Order("id desc").Find(&list).Error
+	return list, err
 }

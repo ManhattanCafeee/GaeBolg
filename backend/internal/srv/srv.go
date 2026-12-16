@@ -7,6 +7,7 @@ import (
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/conf"
 
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/srv/base"
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/srv/open"
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/srv/root"
 
 	"github.com/gofiber/fiber/v3"
@@ -39,8 +40,11 @@ func Setup() {
 	app.Use(cors.New(cors.Config{
 		AllowOriginsFunc: conf.App.AllowOriginsFunc,
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"},
-		AllowHeaders:     []string{"Content-Type", "Authorization", "X-User-ID", "X-Active-Store-ID"},
-		ExposeHeaders:    []string{"Content-Length"},
+		AllowHeaders: []string{
+			"Content-Type", "Authorization", "X-User-ID", "X-Active-Store-ID",
+			"X-App-Key", "X-Timestamp", "X-Nonce", "X-Signature",
+		},
+		ExposeHeaders: []string{"Content-Length"},
 	}))
 	app.Use("/", static.New(conf.App.RWeb, static.Config{
 		Next: conf.App.NginxMiddleware,
@@ -54,6 +58,7 @@ func Setup() {
 		Title:             "API Documentation",
 	}))
 	base.Setup(app.Group("/api/v1"))
+	open.Setup(app.Group("/open/api/v1"))
 	root.Setup(app.Group("/root/api/v1"))
 
 	fext.Listen(app, ":"+conf.App.Port)
