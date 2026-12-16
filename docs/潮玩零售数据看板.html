@@ -1,0 +1,3191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:,">
+<title>潮玩零售数据看板 · V8.7</title>
+<style>
+:root{
+  --bg:#f5f8fd; --bg2:#eaf0f9; --card:#ffffff; --brd:#e0e7f2;
+  --txt:#1e2a44; --txt2:#4c5b78; --txt3:#8692ab; --up:#e03131; --down:#12a870;
+  --violet:#7c5cf6; --cyan:#0891b2; --gold:#d97706; --pink:#db2777;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:radial-gradient(1200px 600px at 8% -12%,#dce8ff 0,transparent 58%),
+             radial-gradient(900px 500px at 96% 0%,#d6f1f8 0,transparent 52%),
+             linear-gradient(160deg,var(--bg),var(--bg2));
+  background-attachment:fixed;color:var(--txt);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  min-height:100vh;font-size:14px;-webkit-font-smoothing:antialiased
+}
+.app{max-width:1600px;margin:0 auto;padding:22px 26px 60px}
+
+/* ---------- header ---------- */
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:20px;flex-wrap:wrap}
+.brand h1{font-size:24px;font-weight:750;letter-spacing:.5px;display:flex;align-items:center;gap:10px}
+.brand h1 .dot{width:10px;height:10px;border-radius:50%;background:var(--violet);box-shadow:0 0 14px var(--violet)}
+.brand p{color:var(--txt3);font-size:12px;margin-top:6px}
+.hint{font-size:11px;color:var(--txt3);border:1px solid var(--brd);border-radius:8px;padding:7px 12px;background:rgba(255,255,255,.78);max-width:520px;line-height:1.7}
+.hint-tog{margin-left:6px;padding:1px 8px;border:1px solid rgba(124,92,246,.35);border-radius:999px;background:rgba(124,92,246,.07);color:var(--violet);font-size:10px;font-family:inherit;cursor:pointer;vertical-align:1px}
+.hint-tog:hover{background:rgba(124,92,246,.16)}
+#hintVer{display:block;margin-top:5px;padding-top:5px;border-top:1px dashed var(--brd)}
+#hintVer[hidden]{display:none}   /* 作者样式别把 hidden 属性顶掉，否则默认收起失效 */
+.hint b{color:var(--violet);font-weight:600}
+
+/* ---------- cards ---------- */
+.card{background:var(--card);border:1px solid var(--brd);border-radius:16px;box-shadow:0 4px 18px rgba(30,45,80,.05)}
+.section-title{font-size:13px;font-weight:650;color:var(--txt2);display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.section-title::before{content:"";width:3px;height:13px;border-radius:2px;background:linear-gradient(180deg,var(--violet),var(--cyan))}
+
+/* ---------- filters ---------- */
+.filters{padding:16px 18px;margin-bottom:16px}
+.filter-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px}
+@media(max-width:1200px){.filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:680px){.filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.f-item label{display:block;font-size:11px;color:var(--txt3);margin-bottom:7px;letter-spacing:.3px}
+.date-row{display:flex;align-items:center;gap:4px}
+input[type=date]{width:100%;min-width:0;background:#f7f9fd;border:1px solid var(--brd);border-radius:9px;color:var(--txt);padding:8px 6px;font-size:12px;outline:none;color-scheme:light}
+input[type=date]:focus{border-color:var(--violet)}
+.date-row span{color:var(--txt3);font-size:11px}
+.ms{position:relative}
+.ms-trigger{display:flex;align-items:center;justify-content:space-between;gap:6px;background:#f7f9fd;border:1px solid var(--brd);border-radius:9px;padding:8px 10px;cursor:pointer;font-size:12px;min-height:36px}
+.ms-trigger:hover{border-color:rgba(124,92,246,.6)}
+.ms.open .ms-trigger{border-color:var(--violet);box-shadow:0 0 0 3px rgba(124,92,246,.12)}
+.ms-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--txt)}
+.ms-arrow{color:var(--txt3);font-size:10px;transition:transform .18s}
+.ms.open .ms-arrow{transform:rotate(180deg)}
+.ms-panel{display:none;position:absolute;z-index:50;top:calc(100% + 6px);left:0;right:0;max-height:260px;overflow-y:auto;background:#ffffff;border:1px solid #d8d0f8;border-radius:10px;padding:7px;box-shadow:0 18px 40px rgba(30,45,80,.18)}
+.ms.open .ms-panel{display:block}
+.ms-panel label{display:flex;align-items:center;gap:8px;padding:6px 7px;border-radius:6px;font-size:12px;color:var(--txt2);cursor:pointer;margin:0}
+.ms-panel label:hover{background:rgba(124,92,246,.08);color:var(--txt)}
+.ms-panel input{accent-color:var(--violet);width:14px;height:14px;cursor:pointer}
+.ms-tools{display:flex;gap:6px;padding:4px 5px 7px;border-bottom:1px solid var(--brd);margin-bottom:5px}
+.ms-tools button{background:none;border:none;color:var(--cyan);font-size:11px;cursor:pointer;padding:2px 4px}
+.ms-tools button:hover{text-decoration:underline}
+.filter-actions{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+.quick{display:flex;gap:6px;margin-right:auto;align-items:center}
+.quick .ql{font-size:11px;color:var(--txt3);margin-right:2px}
+.quick button{border-radius:7px;padding:6px 11px;font-size:11px;cursor:pointer;border:1px solid var(--brd);background:#f7f9fd;color:var(--txt2)}
+.quick button:hover{background:rgba(124,92,246,.1)}
+.quick button.on{background:linear-gradient(135deg,#7c5cf6,#4f7cf6);color:#fff;border-color:transparent}
+.btn{border-radius:9px;padding:9px 18px;font-size:12px;cursor:pointer;border:1px solid var(--brd);background:#f1f5fb;color:var(--txt2)}
+.btn:hover{background:rgba(124,92,246,.1)}
+.btn-primary{background:linear-gradient(135deg,#7c5cf6,#4f7cf6);border-color:transparent;color:#fff;font-weight:600;box-shadow:0 6px 18px rgba(124,92,246,.3)}
+.btn-primary:hover{filter:brightness(1.1)}
+
+/* ---------- KPI groups (FR-01) ---------- */
+.kpi-wrap{margin-bottom:16px}
+.ktabs{display:flex;gap:2px;margin-bottom:12px;border-bottom:1px solid var(--brd);flex-wrap:wrap}
+.ktab{border:none;background:none;padding:8px 16px;font-size:12px;color:var(--txt3);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;font-weight:600;transition:.15s;font-family:inherit}
+.ktab:hover{color:var(--violet);background:rgba(124,92,246,.05)}
+.ktab.on{color:var(--violet);border-bottom-color:var(--violet)}
+.ktab .cnt{font-size:10px;color:var(--txt3);margin-left:5px;font-weight:400}
+.ktab.on .cnt{color:var(--violet)}
+.kpi-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:11px}
+/* 7 张一组的地方（老板速览 / 营收与售后明细）单独按 7 列排，避免最后一张破行 */
+.kpi-grid.g7{grid-template-columns:repeat(7,minmax(0,1fr))}
+@media(max-width:1400px){.kpi-grid.g7{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:1200px){.kpi-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .kpi-grid.g7{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:800px){.kpi-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:520px){.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{position:relative;background:var(--card);border:1px solid var(--brd);border-radius:13px;padding:13px 14px 12px;cursor:pointer;transition:.18s;overflow:hidden}
+.kpi:hover{background:rgba(124,92,246,.06);transform:translateY(-2px)}
+.kpi.active{border-color:rgba(124,92,246,.85);background:rgba(124,92,246,.08);box-shadow:0 0 0 1px rgba(124,92,246,.3),0 8px 24px rgba(124,92,246,.12)}
+.kpi.active::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--violet),var(--cyan))}
+.kpi-label{font-size:11px;color:var(--txt2);margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.kpi-label i{width:6px;height:6px;border-radius:50%;background:var(--txt3);display:inline-block}
+.kpi-label .q{font-size:9px;color:var(--cyan);border:1px solid var(--brd);border-radius:50%;width:13px;height:13px;line-height:12px;text-align:center;cursor:pointer;user-select:none}
+/* 口径卡现在是「点击展开 / 再点收起」的浮层，不再是悬停就消失的 tooltip */
+.q.on,.q:hover{background:var(--violet);color:#fff;border-color:transparent}
+.core-band{background:linear-gradient(135deg,rgba(124,92,246,.06),rgba(8,145,178,.05));border:1px solid rgba(124,92,246,.22);border-radius:14px;padding:12px 14px 14px;margin-bottom:14px}
+.core-band-t,.detail-band-t{font-size:12px;font-weight:700;color:var(--violet);margin-bottom:10px;letter-spacing:.3px}
+.core-band-t span,.detail-band-t span{font-weight:400;color:var(--txt3);font-size:11px;margin-left:8px}
+.detail-band-t{color:var(--txt2);border-top:1px solid var(--brd);padding-top:12px}
+.kpi.core-kpi{box-shadow:0 3px 14px rgba(124,92,246,.1)}
+.kpi-label .star{color:#e8930c;font-size:11px;line-height:1}
+.kpi-label .demo{font-size:9px;color:var(--gold);background:rgba(217,119,6,.1);border:1px solid rgba(217,119,6,.3);border-radius:4px;padding:0 4px;line-height:13px;white-space:nowrap}
+.kpi.demo-card{background:repeating-linear-gradient(135deg,#fff,#fff 8px,#fafbfe 8px,#fafbfe 16px)}
+.kpi.demo-card .kpi-value{color:var(--txt2)}
+.kpi.active .kpi-label i{background:var(--violet);box-shadow:0 0 8px var(--violet)}
+.def-warn{font-size:11px;color:var(--gold);background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.3);border-left:3px solid var(--gold);border-radius:8px;padding:7px 12px;margin-bottom:10px;line-height:1.7}
+.def-warn summary{cursor:pointer;font-weight:650;list-style:none;display:flex;align-items:center;gap:6px}
+.def-warn summary::-webkit-details-marker{display:none}
+.def-warn summary::before{content:"▸";font-size:10px;transition:transform .15s}
+.def-warn[open] summary::before{transform:rotate(90deg)}
+.def-warn .dw-body{margin-top:6px}
+.kpi-value{font-size:19px;font-weight:750;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;font-size:11px}
+.chg{font-weight:650}
+.chg.up{color:var(--up)} .chg.down{color:var(--down)} .chg.flat{color:var(--txt3)}
+.kpi-foot .delta{color:var(--txt2);font-size:10px;font-variant-numeric:tabular-nums;margin-left:6px}
+.kpi-foot .lbl{color:var(--txt3);font-size:10px}
+/* 口径卡 */
+.defcard{position:fixed;z-index:200;display:none;width:340px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);overflow:auto;background:#fff;border:1px solid #d8d0f8;border-radius:10px;padding:12px 14px;box-shadow:0 14px 40px rgba(30,45,80,.2);font-size:11.5px;line-height:1.75;color:var(--txt2)}
+.defcard .dc-x{position:absolute;top:7px;right:8px;width:20px;height:20px;line-height:18px;text-align:center;border-radius:6px;border:1px solid var(--brd);background:#fff;color:var(--txt3);font-size:12px;cursor:pointer}
+.defcard .dc-x:hover{background:#f2f5fb;color:var(--txt)}
+.defcard .dc-t{padding-right:22px}
+.defcard .dc-hint{font-size:10px;color:var(--txt3);border-top:1px dashed var(--brd);margin-top:7px;padding-top:5px}
+.defcard .dc-t{font-size:12.5px;font-weight:700;color:var(--txt);margin-bottom:5px}
+.defcard .dc-r{display:flex;gap:6px}.defcard .dc-k{color:var(--txt3);min-width:52px}.defcard .dc-v{color:var(--txt2)}
+
+/* ---------- charts ---------- */
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media(max-width:980px){.charts{grid-template-columns:1fr}}
+.chart-card{padding:16px 18px}
+.chart-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;flex-wrap:wrap}
+.chart-head .t{font-size:13px;font-weight:650;color:var(--txt)}
+.chart-head .s{font-size:11px;color:var(--txt3);margin-left:8px;font-weight:400}
+.seg{display:flex;background:#eef2f9;border:1px solid var(--brd);border-radius:8px;padding:2px;gap:2px}
+.seg button{border:none;background:none;color:var(--txt3);font-size:11px;padding:4px 10px;border-radius:6px;cursor:pointer}
+.seg button.on{background:linear-gradient(135deg,#7c5cf6,#4f7cf6);color:#fff}
+.chart-box{position:relative;width:100%;min-height:280px}
+.chart-svg{display:block;width:100%;height:auto}
+.tt{position:absolute;pointer-events:none;opacity:0;transition:opacity .12s;background:rgba(255,255,255,.98);border:1px solid #d8d0f8;border-radius:8px;padding:9px 11px;font-size:11px;color:var(--txt2);min-width:150px;z-index:10;box-shadow:0 10px 30px rgba(30,45,80,.16);line-height:1.8}
+.tt .tt-date{color:var(--txt);font-weight:650;margin-bottom:3px}
+.tt b{color:var(--txt)}
+.legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:4px;font-size:13px;color:var(--txt2);align-items:center}
+.legend span{display:flex;align-items:center;gap:7px;font-weight:500}
+.legend i{width:22px;height:4px;border-radius:2px;display:inline-block}
+/* 折线图图例：放在图内顶部，不受 SVG 缩放影响，字号真实显示 */
+.legend-line{justify-content:center;margin:0 0 6px}
+/* 饼图：饼与图例左右分栏，图例用 HTML 渲染，避免被 SVG 等比压小 */
+.pie-wrap{display:flex;align-items:center;gap:20px;width:100%}
+.pie-wrap .pie-svg{flex:0 0 172px;width:172px;max-height:172px}
+.pie-legend{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:4px;max-height:236px;overflow-y:auto;padding-right:2px}
+.pl-row{display:flex;align-items:center;gap:8px;font-size:12.5px;line-height:1.5}
+.pl-row i{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
+.pl-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--txt)}
+.pl-val{flex:0 0 auto;color:var(--txt2);font-size:12px;font-variant-numeric:tabular-nums}
+.pl-pct{flex:0 0 46px;text-align:right;color:var(--txt3);font-size:12px;font-variant-numeric:tabular-nums}
+.warn{font-size:11px;color:var(--gold);background:rgba(217,119,6,.08);border:1px solid rgba(217,119,6,.25);border-radius:7px;padding:5px 9px;margin:4px 0 8px}
+.rate-note{font-size:11px;color:var(--cyan);margin:2px 0 6px}
+
+/* bars */
+.bar-toolbar{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.bar-toolbar input[type=text]{background:#f7f9fd;border:1px solid var(--brd);border-radius:8px;padding:6px 10px;font-size:11px;color:var(--txt);outline:none;width:220px}
+.bar-toolbar input[type=text]:focus{border-color:var(--violet)}
+.bar-toolbar button{border-radius:7px;padding:6px 11px;font-size:11px;cursor:pointer;border:1px solid var(--brd);background:#f7f9fd;color:var(--txt2)}
+.bar-toolbar button:hover{background:rgba(124,92,246,.1)}
+.bar-hint{font-size:11px;color:var(--txt3);margin-left:auto}
+.bar-row{display:grid;grid-template-columns:28px minmax(120px,240px) 1fr 92px;align-items:center;gap:10px;padding:6px 0}
+.bar-rank{font-size:11px;color:var(--txt3);font-variant-numeric:tabular-nums}
+.bar-name{font-size:12px;color:var(--txt2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar-track{height:12px;background:rgba(30,45,80,.07);border-radius:6px;overflow:hidden}
+.bar-fill{height:100%;border-radius:6px;transition:width .4s ease}
+.bar-val{text-align:right;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
+@media(max-width:680px){.bar-row{grid-template-columns:24px minmax(90px,130px) 1fr 72px;gap:6px}}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+@media(max-width:980px){.grid2{grid-template-columns:1fr}}
+.empty{padding:40px;text-align:center;color:var(--txt3);font-size:12px;line-height:2}
+.empty button{margin-top:10px;border-radius:8px;padding:7px 14px;font-size:11px;cursor:pointer;border:1px solid var(--brd);background:#f1f5fb;color:var(--violet)}
+/* ---------- 紧凑模式（V3.7 全局压缩） ---------- */
+.app{padding:14px 20px 30px}
+header{margin-bottom:12px}
+.brand h1{font-size:21px}
+.hint{font-size:10px;padding:5px 10px;line-height:1.5;max-width:620px}
+.filters{padding:10px 14px;margin-bottom:10px}
+.f-item label{margin-bottom:4px}
+.ms-trigger{min-height:30px;padding:5px 9px}
+input[type=date]{padding:6px 6px}
+.btn{padding:7px 14px}
+.quick button{padding:4px 9px}
+.kpi-wrap{margin-bottom:10px}
+.section-title{margin-bottom:8px;font-size:12px}
+.core-band{padding:9px 12px 10px;margin-bottom:10px;border-radius:12px}
+.core-band-t,.detail-band-t{margin-bottom:7px;font-size:11px}
+.detail-band-t{padding-top:9px}
+.ktabs{margin-bottom:8px}
+.ktab{padding:6px 13px}
+.kpi-grid{gap:8px}
+.kpi{padding:9px 11px 9px;border-radius:11px}
+.kpi-label{margin-bottom:5px;font-size:10px}
+.kpi-value{font-size:21px}
+.kpi-foot{margin-top:5px}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+/* 页内分段标题（合并后的用户页用四段区分：规模/结构/存量） */
+.charts .block-title{grid-column:1/-1;display:flex;align-items:baseline;gap:9px;font-size:12.5px;font-weight:650;color:var(--txt2);margin:8px 0 -2px}
+.charts .block-title::before{content:"";width:3px;height:12px;border-radius:2px;background:linear-gradient(180deg,var(--violet),var(--cyan));align-self:center}
+.charts .block-title .bt-note{font-weight:400;font-size:10.5px;color:var(--txt3)}
+.stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:2px 0;align-content:start}
+/* 卡内只有四宫格时，让格子撑满卡高后再从顶部排，否则会被垂中、上下各留一大块空白 */
+.chart-card>.chart-box>.stat-grid{flex:1 1 auto;align-content:start}
+.stat-cell{background:#f7f9fd;border:1px solid var(--brd);border-radius:10px;padding:9px 11px}
+.stat-cell .k{font-size:10.5px;color:var(--txt3)}
+.stat-cell .v{font-size:18px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums;color:var(--txt)}
+.stat-cell .s{font-size:10px;color:var(--txt3);margin-top:2px;line-height:1.5}
+/* 宽卡内的左右双图（退款原因）与顶部四格（目标） */
+.rr-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:8px}
+.rr-t{font-size:10.5px;color:var(--txt3);margin-bottom:2px}
+@media(max-width:980px){.rr-grid{grid-template-columns:1fr}}
+/* 目标卡：按渠道拆开的业绩表（先三渠道各自一行，再加合计行） */
+.tg-tbl{margin:6px 0 4px;border:1px solid var(--brd);border-radius:10px;overflow:hidden}
+.tg-row{display:grid;grid-template-columns:1.05fr .95fr .95fr 1.45fr 1fr;align-items:center;border-bottom:1px solid var(--brd)}
+.tg-row:last-child{border-bottom:none}
+.tg-row.tg-head{background:#f2f5fb}
+.tg-row.tg-head>div{font-size:10px;color:var(--txt3);font-weight:600;padding:6px 10px}
+.tg-row.tg-sum{background:#f7f9fd}
+.tg-row.tg-sum>div{font-weight:700}
+.tg-c{padding:8px 10px;font-variant-numeric:tabular-nums;display:flex;flex-direction:column;gap:2px;min-width:0}
+.tg-c .n{font-size:13.5px;font-weight:700;line-height:1.2}
+.tg-c .s{font-size:9.5px;color:var(--txt3);font-weight:400;line-height:1.4}
+.tg-ch{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:650}
+.tg-ch i{width:8px;height:8px;border-radius:2px;flex:0 0 auto}
+.tg-bar{position:relative;height:5px;border-radius:3px;background:#e6ebf5;overflow:visible;margin-top:3px}
+.tg-bar b{display:block;height:100%;border-radius:3px}
+.tg-bar u{position:absolute;top:-2px;width:1px;height:9px;background:#8494ae;text-decoration:none}
+.tg-good{color:#0b8a5f}.tg-mid{color:#b8730a}.tg-bad{color:#c0392b}
+@media(max-width:900px){
+  .tg-row{grid-template-columns:1fr 1fr}
+  .tg-row.tg-head{display:none}
+  .tg-c{padding:7px 9px;border-bottom:1px dashed var(--brd)}
+}
+/* 缺口归因：三层加法条 + 渠道归因表 */
+.gap-bar{display:flex;height:26px;border-radius:7px;overflow:hidden;margin:10px 0 6px;border:1px solid var(--brd)}
+.gap-bar div{display:flex;align-items:center;justify-content:center;font-size:10px;color:#fff;font-weight:700;min-width:0;white-space:nowrap;overflow:hidden}
+.gap-key{display:flex;gap:16px;flex-wrap:wrap;font-size:10.5px;color:var(--txt3);margin-bottom:8px}
+.gap-key i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.gap-verdict{margin-top:10px;padding:9px 11px;border-radius:9px;background:rgba(124,92,246,.06);border:1px solid rgba(124,92,246,.2);font-size:11.5px;line-height:1.75;color:var(--txt2)}
+.gap-verdict b{color:var(--txt)}
+.gt-row{display:grid;grid-template-columns:1fr .9fr 1fr 1fr 1fr .8fr}
+.gt-row>div.neg{color:#c0392b;font-weight:700}
+.gt-row>div.pos{color:#0b8a5f;font-weight:700}
+@media(max-width:900px){.gt-row{grid-template-columns:1fr 1fr}.gt-row.gt-head{display:none}}
+/* 热力矩阵（留存 cohort / RFM 价值矩阵）：纯 HTML 网格，不依赖 SVG */
+.heat{display:grid;gap:5px;font-variant-numeric:tabular-nums}
+.heat-h{font-size:10px;color:var(--txt3);text-align:center;padding-bottom:1px;line-height:1.35}
+.heat-row{display:flex;flex-direction:column;justify-content:center;gap:1px;white-space:nowrap}
+.heat-row b{font-size:11px;font-weight:650;color:var(--txt2)}
+.heat-row span{font-size:9.5px;color:var(--txt3)}
+.heat-c{border-radius:7px;padding:5px 2px;text-align:center;font-size:11px;font-weight:650;
+  min-height:32px;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.3}
+.heat-c small{font-size:9px;font-weight:400;opacity:.75;margin-top:1px}
+.heat-note{font-size:10px;color:var(--txt3);line-height:1.7;margin-top:8px}
+@media(max-width:980px){.charts{grid-template-columns:1fr}}
+.chart-card{padding:11px 14px;border-radius:13px}
+.chart-card.wide{grid-column:span 2}
+@media(max-width:980px){.chart-card.wide{grid-column:auto}}
+.chart-head{margin-bottom:4px}
+.chart-box{min-height:0}
+/* 同行卡片被较高的图撑高时，矮图（饼图）垂直居中，避免底部出现大片空白 */
+.chart-card{display:flex;flex-direction:column}
+.chart-card>.chart-box{flex:1 1 auto;display:flex;flex-direction:column;justify-content:center}
+.chart-svg{width:100%;height:auto;max-height:205px}
+#card-target .chart-svg{max-height:250px}
+#chart-trend .chart-svg{max-height:230px}
+.bar-row{padding:3px 0;min-height:22px}
+.bar-name{font-size:11px}
+.bar-note{color:var(--txt3);font-size:10px;margin-left:9px;font-variant-numeric:tabular-nums}
+.bar-val{font-size:11px}
+.bar-track{height:9px;background:rgba(30,45,80,.07);border-radius:6px;overflow:hidden}
+.bar-fill{height:100%;border-radius:6px;transition:width .4s ease}
+.bar-rank{font-size:11px}
+.bar-toolbar{margin-bottom:6px}
+.grid2{gap:10px}
+/* ---------- V4.5 多页面 + 全量虚拟数据 + 收货阶段 ---------- */
+.page-tabs{display:flex;gap:3px;margin-bottom:12px;border-bottom:1px solid var(--brd);flex-wrap:wrap}
+.page-tab{border:none;background:none;padding:8px 18px;font-size:12px;color:var(--txt3);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;font-weight:650;font-family:inherit;transition:.15s}
+.page-tab:hover{color:var(--violet);background:rgba(124,92,246,.05)}
+.page-tab.on{color:var(--violet);border-bottom-color:var(--violet)}
+.page-panel[hidden]{display:none!important}
+.stage-toolbar{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.stage-switch{display:flex;gap:2px;background:#eef2f9;border:1px solid var(--brd);border-radius:8px;padding:2px}
+.stage-switch button{border:none;background:none;color:var(--txt3);font-size:11px;padding:5px 12px;border-radius:6px;cursor:pointer;font-family:inherit}
+.stage-switch button.on{background:linear-gradient(135deg,#7c5cf6,#4f7cf6);color:#fff;font-weight:600}
+.stage-note{font-size:10.5px;color:var(--txt3)}
+.scope-note{font-size:10.5px;color:var(--txt2);background:rgba(8,145,178,.07);border:1px solid rgba(8,145,178,.22);border-radius:8px;padding:7px 11px;margin-bottom:10px;line-height:1.65}
+/* 页面级口径说明：默认只留一行标题，点一下才展开（和 ? 口径卡一致的可展开/收起） */
+.sn-tog{width:100%;display:flex;align-items:center;gap:6px;padding:0;border:none;background:none;font:inherit;font-size:10.5px;font-weight:700;color:var(--cyan);cursor:pointer;text-align:left;line-height:1.6}
+.sn-tog:hover{color:var(--violet)}
+.sn-tog .sn-ar{margin-left:auto;flex:0 0 auto;font-weight:400;font-size:10px;color:var(--txt3)}
+.sn-body{margin-top:6px;padding-top:6px;border-top:1px dashed rgba(8,145,178,.3)}
+.sn-body[hidden]{display:none}
+.sn-body b{color:var(--cyan)}
+.scope-note b{color:var(--cyan)}
+/* 筛选框按页显示：每页只留真正生效的维度，列数由 JS 按可见项数量设置，避免“假筛选”与空格子 */
+.f-item[hidden]{display:none!important}
+.filter-grid[data-cols="9"]{grid-template-columns:repeat(9,minmax(0,1fr))}
+.f-item[data-span="2"]{grid-column:span 2}
+.filter-grid[data-cols="7"]{grid-template-columns:repeat(7,minmax(0,1fr))}
+.filter-grid[data-cols="6"]{grid-template-columns:repeat(6,minmax(0,1fr))}
+.filter-grid[data-cols="5"]{grid-template-columns:repeat(5,minmax(0,1fr))}
+.filter-grid[data-cols="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.filter-grid[data-cols="3"]{grid-template-columns:repeat(3,minmax(0,1fr));max-width:820px}
+.filter-grid[data-cols="2"]{grid-template-columns:repeat(2,minmax(0,1fr));max-width:600px}
+@media(max-width:1200px){.filter-grid[data-cols]{grid-template-columns:repeat(3,minmax(0,1fr));max-width:none}}
+@media(max-width:680px){.filter-grid[data-cols]{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sel{position:relative}
+.sel select{appearance:none;-webkit-appearance:none;width:100%;min-height:30px;background:#f7f9fd;border:1px solid var(--brd);border-radius:9px;padding:5px 24px 5px 9px;font-size:12px;font-family:inherit;color:var(--txt);cursor:pointer}
+.sel select:focus{outline:none;border-color:var(--violet);box-shadow:0 0 0 3px rgba(124,92,246,.12)}
+.sel-arrow{position:absolute;right:9px;top:50%;transform:translateY(-50%);font-size:9px;color:var(--txt3);pointer-events:none}
+.stage-hint{font-size:10.5px;color:var(--txt2);background:rgba(217,119,6,.06);border:1px solid rgba(217,119,6,.22);border-radius:8px;padding:7px 11px;margin-bottom:10px;line-height:1.65;display:none}
+.stage-hint.show{display:block}
+.mini-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+/* 用户页 8 张卡按 4 列排，正好两行，不会在第二行留出半行空白 */
+.mini-grid.cols4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:1200px){.mini-grid.cols4{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:800px){.mini-grid.cols4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1200px){.mini-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:800px){.mini-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:520px){.mini-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.mini-card{background:var(--card);border:1px solid var(--brd);border-radius:12px;padding:11px 13px}
+.mini-card .mc-t{font-size:10.5px;color:var(--txt2);display:flex;align-items:center;gap:5px;margin-bottom:6px}
+.mini-card .mc-v{font-size:20px;font-weight:700;color:var(--txt);font-variant-numeric:tabular-nums}
+.mini-card .mc-s{font-size:10px;color:var(--txt3);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc-delta{color:var(--txt3);font-size:9.5px;margin-left:6px;font-variant-numeric:tabular-nums}
+.mini-card.demo-card{background:rgba(217,119,6,.045);border-color:rgba(217,119,6,.28)}
+/* 指标卡可点击：点了就在图表区顶部展开该指标的按日走势分析 */
+.mini-card[data-metric]{cursor:pointer;transition:border-color .15s,box-shadow .15s}
+.mini-card[data-metric]:hover{border-color:var(--violet);box-shadow:0 4px 14px rgba(124,92,246,.13)}
+.mini-card.active{border-color:var(--violet);background:rgba(124,92,246,.06);box-shadow:0 0 0 2px rgba(124,92,246,.16)}
+.mini-card.active .mc-t{color:var(--violet);font-weight:600}
+/* 整期口径的卡（不拆日）不给可点错觉 */
+.mini-card.static{cursor:default}
+.mini-card.static:hover{border-color:var(--brd);box-shadow:none}
+.mt-close{margin-left:auto;border:none;background:none;color:var(--txt3);font-size:13px;line-height:1;cursor:pointer;padding:0 2px}
+.mt-close:hover{color:var(--violet)}
+.funnel-wrap{padding:14px 16px;margin-bottom:10px}
+.funnel-row{display:grid;grid-template-columns:96px 1fr 96px 92px;align-items:center;gap:10px;padding:7px 0;border-bottom:1px dashed var(--brd)}
+.funnel-row:last-child{border-bottom:none}
+.funnel-name{font-size:12px;color:var(--txt2);font-weight:600}
+.funnel-track{height:22px;background:rgba(30,45,80,.06);border-radius:6px;overflow:hidden}
+.funnel-fill{height:100%;border-radius:6px;transition:width .4s ease}
+.funnel-val{text-align:right;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums}
+.funnel-rate{text-align:right;font-size:11px;color:var(--txt3)}
+@media(max-width:680px){.funnel-row{grid-template-columns:72px 1fr 70px 70px;gap:6px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <h1><span class="dot"></span>潮玩零售数据看板 <span style="font-size:12px;color:var(--txt3);font-weight:500">V8.7 · 留存区间口径版</span></h1>
+      <p>多渠道 · 多业务模块 · IP / 品类全景洞察　|　数据周期与环比可自由筛选</p>
+    </div>
+    <div class="hint"><b>百分数怎么读：</b>「个百分点」= 两个百分比之间的绝对差（95%→88.6% 就是降 6.4 个百分点）；「相对」= 相对上期的变化幅度（同样这 6.4 个百分点，相对只跌 6.8%）。两者不是一回事，卡片里主数值用「个百分点」、后面标「相对」。<br>点击 <b>指标卡片</b> 切换下方全部图表；<b>★</b> 为决策核心卡，<b>?</b> 看口径。退款已改为 <b>净退款率（退款金额÷营业额）</b>，与成交指标分开放；比率指标禁用饼图改横条对比。<button class="hint-tog" id="hintTog" type="button">展开版本说明 ▾</button><span id="hintVer" hidden>当前版本 <b>v8.7 / 2026-12-14 · 留存矩阵按区间</b>（留存热力矩阵从「第 1 / 7 / 14 / 21 / 30 天当天在不在」改成<b>区间口径</b>：第 1 天（注册次日）/ 2–7 天 / 8–14 天 / 15–21 天 / 22–30 天，<b>窗口内有过访问或支付即算留存，不含注册当天</b>；说明里补了与上方单日留存曲线的口径对照。上一版 <b>v8.6</b>：口径全部可展开（口径说明现在是<b>三层都能收起</b>：① 每张卡的 <b>?</b> 点击展开、再点收起；② <b>用户页 / 漏斗 / 会员</b> 的页面级「口径说明」从整段常显改成<b>默认只留一行标题</b>，点一句才展开，展开状态跨页记住；③ 漏斗底部的「队列口径与实名拦截」同样可收起；④ 顶部版本说明默认收起。上一版 <b>v8.5</b>：口径可展开（所有卡片上的 <b>?</b> 从「悬停即消失」改成<b>点击展开 / 再点收起</b>：口径卡可停住读、可滚动、右上角 × 关闭，点空白处或按 Esc 也能收起，滚动与切换指标时自动关闭；卡片位置会自动避开屏幕边缘，窄屏也能完整显示。顶部「版本说明」也改成默认收起、点按钮展开。上一版 <b>v8.4</b>：缺口归因（新增指标<b>「缺口归因」</b>，放在营收与售后组：把「缺口 ¥2.5万」拆成<b>退款侵蚀 + 单量效应 + 客单价效应</b>三块，三项相加恒等于缺口（数学恒等，不是估数）；三渠道各有自己的归因行，最后给出结算句「怎么差的 / 怎么补」——本期 62.3% 的缺口是退款吃掉的，若退款为 0 达成率是 98.1%，补平只差 76 单。<b>目标达成率</b>已并入<b>老板速览</b>（7 张核心卡）。上一版 <b>v8.3</b>：分渠道目标 + 无样本判定（目标卡改为<b>先拆三个渠道、再加合计</b>：小程序 / 抖音 / 小红书 各自的目标、净营业额、达成率、缺口逐行给出，合计行是三者叠加，合计达成率 = 合计净营业额 ÷ 合计目标，不是各渠道达成率的平均；折线图同屏画三渠道 + 合计四条达成率。同时全站补上<b>无样本判定</b>：分母为 0 的比率指标显示「—」并说明原因，不再显示假 0.0%。上一版 <b>v8.2</b>：目标达成 + 退款归因（新增「目标达成率」= 净营业额 ÷ 本期目标，目标由<b>经营计划系统 API</b> 按「月 × 渠道」下发、按自然日折算到查询区间，净营业额核心卡脚注直接显示进度；退款单数 / 退款金额 / 净退款率三个指标下新增<b>退款原因分类</b>，主图随指标换口径、副图看单笔强度。上一版 <b>v8.1</b>：留存 / RFM / 复购节奏）（用户页新增三块分析：「新增用户」卡下是留存曲线与按月 cohort 的热力矩阵，「存量用户数」卡下是 RFM 八段分层与 R×M 价值矩阵，「存量活跃率」卡下是复购间隔与复购次数分布；全部挂在现有卡下，没有新增 KPI 卡）（原来一张「用户明细」一人一单，现在拆成 <b>用户表（身份）</b>+<b>订单表（一人多单）</b>：存量、复购、客单价、会员等级全部按真实订单重算；用户页合并原「用户画像」页：8 张卡，点任意一张卡，下方分析区整块换成该指标专属的分析；营收页点指标卡切换全部图表）</span></div>
+  </header>
+
+  <nav class="page-tabs" id="pageTabs"></nav>
+
+  <section class="card filters">
+    <div class="filter-grid">
+      <div class="f-item" data-fixed="date"><label>查询时间</label><div class="date-row"><input type="date" id="startDate"><span>至</span><input type="date" id="endDate"></div></div>
+      <div class="f-item" data-fixed="date"><label>环比时间</label><div class="date-row"><input type="date" id="pStart"><span>至</span><input type="date" id="pEnd"></div></div>
+      <div class="f-item" data-pf="stage"><label>收货阶段</label><div class="sel"><select id="selStage"><option value="all">全部（不拆分）</option><option value="before">确认收货前</option><option value="after">确认收货后</option></select><span class="sel-arrow">▼</span></div></div>
+      <div class="f-item" data-pf="channel"><label>渠道选择</label><div class="ms" id="ms-channel"><div class="ms-trigger"><span class="ms-text">全部渠道</span><span class="ms-arrow">▼</span></div><div class="ms-panel"></div></div></div>
+      <div class="f-item" data-pf="module"><label>业务模块</label><div class="ms" id="ms-module"><div class="ms-trigger"><span class="ms-text">全部模块</span><span class="ms-arrow">▼</span></div><div class="ms-panel"></div></div></div>
+      <div class="f-item" data-pf="ip"><label>IP 选择</label><div class="ms" id="ms-ip"><div class="ms-trigger"><span class="ms-text">全部 IP</span><span class="ms-arrow">▼</span></div><div class="ms-panel"></div></div></div>
+      <div class="f-item" data-pf="category"><label>品类选择</label><div class="ms" id="ms-category"><div class="ms-trigger"><span class="ms-text">全部品类</span><span class="ms-arrow">▼</span></div><div class="ms-panel"></div></div></div>
+    </div>
+    <div class="filter-actions">
+      <div class="quick"><span class="ql">快捷时间</span><button data-days="7">最近 7 天</button><button data-days="30">最近 30 天</button></div>
+      <button class="btn" id="btnReset">重置</button>
+      <button class="btn btn-primary" id="btnQuery">查询数据</button>
+    </div>
+  </section>
+
+  <div class="scope-note" id="scopeNote" style="display:none"></div>
+  <div class="stage-hint" id="stageHint"></div>
+
+  <div id="page-revenue" class="page-panel">
+  <section class="kpi-wrap">
+    <div class="section-title">核心指标 <span style="font-weight:400;color:var(--txt3);font-size:11px">上方 7 张老板速览卡常驻（★），下方运营明细分 4 组：营收与售后 → 运费 → 交易与用户 → 履约与库存；所有卡片均可点击切换图表</span></div>
+    <details class="def-warn" id="defWarn"><summary>口径与数据说明（全量虚拟数据 · 点开查看完整提示）</summary><div class="dw-body"><b>全站数据均为虚拟演示：订单、用户、退款完成日、退货件数、成本与库存单价全部由程序生成，不作决策或对账依据。</b>数据规模约 1,800 名小程序用户、190 天、近 3,500 笔可识别订单（月度营业额几十万量级）。退款金额与退款单数按虚拟退款完成日归期、不含运费退款；一番赏 / 盲盒机 / 吃谷机虚拟退款恒为 0，运费按订单单独计算、不拆分到商品。运费保留运费收入 / 运费退款 / 综合净营业额 3 项，抽赏运费在商品榜合为「运费项目」一行；净营业额仍是商品口径，含运费完整营收请点「综合净营业额」。连带率已使用虚拟退货件数扣减后的净件数；毛利、库存金额为虚拟成本演示。<b>月目标与目标达成率</b>：目标来自经营计划系统 API 的虚拟响应（按「月 × 渠道」下发，本页按自然日折算到查询区间），非真实经营计划；目标不随品类 / IP 筛选变化，筛选后达成率代表该范围对总目标的贡献。<b>退款原因</b>：一单一个原因（不想要了 / 商品质量问题 / 发错货·漏发 / 物流破损 / 发货太慢 / 客服协商退款 / 其他），金额按单数比例分摊到原因，故各原因金额合计 = 卡片上的退款金额。收货前/后按虚拟确认收货日切营业额/订单/运费，退款按虚拟退款完成日切片；库存为期末时点不拆分。</div></details>
+    <div id="kpiGroups"></div>
+  </section>
+
+  <section class="charts">
+    <!-- 第1行：整体趋势 + 渠道分布 -->
+    <div class="card chart-card">
+      <div class="chart-head"><div><span class="t" id="t-trend">整体趋势</span><span class="s">本期 vs 环比期 · 按日序对齐</span></div>
+      </div>
+      <div id="trend-warn"></div>
+      <div class="chart-box" id="chart-trend"></div>
+    </div>
+    <div class="card chart-card">
+      <div class="chart-head"><div><span class="t" id="t-channel">渠道分布</span><span class="s" id="sub-channel">小红书 / 小程序 / 抖音</span></div>
+        <div class="seg" data-dim="channel"><button class="on" data-v="pie">饼图</button><button data-v="trend">趋势</button></div></div>
+      <div id="note-channel"></div>
+      <div class="chart-box" id="chart-channel"></div>
+    </div>
+    <!-- 第2行：IP + 品类 -->
+    <div class="card chart-card">
+      <div class="chart-head"><div><span class="t" id="t-ip">IP 分布</span><span class="s" id="sub-ip">TOP 8 + 其他</span></div>
+        <div class="seg" data-dim="ip"><button class="on" data-v="pie">饼图</button><button data-v="trend">趋势</button></div></div>
+      <div id="note-ip"></div>
+      <div class="chart-box" id="chart-ip"></div>
+    </div>
+    <div class="card chart-card">
+      <div class="chart-head"><div><span class="t" id="t-category">品类分布</span><span class="s" id="sub-category">TOP 8 + 其他</span></div>
+        <div class="seg" data-dim="category"><button class="on" data-v="pie">饼图</button><button data-v="trend">趋势</button></div></div>
+      <div id="note-category"></div>
+      <div class="chart-box" id="chart-category"></div>
+    </div>
+    <!-- 第3行：业务模块 + 商品排行 -->
+    <div class="card chart-card">
+      <div class="chart-head"><div><span class="t" id="t-module">业务模块分布</span><span class="s" id="sub-module">TOP 8 + 其他</span></div>
+        <div class="seg" data-dim="module"><button class="on" data-v="pie">饼图</button><button data-v="trend">趋势</button></div></div>
+      <div id="note-module"></div>
+      <div class="chart-box" id="chart-module"></div>
+    </div>
+    <div class="card chart-card" id="card-product">
+      <div class="chart-head"><div><span class="t" id="t-product">商品排行</span><span class="s" id="s-product">按当前指标 TOP 8</span></div></div>
+      <div class="bar-toolbar" id="barToolbar">
+        <input type="text" id="barSearch" placeholder="搜索商品名 / IP / 品类">
+        <button id="barExpand">展开全部</button>
+        <span class="bar-hint" id="barHint"></span>
+      </div>
+      <div class="chart-box" id="chart-product"></div>
+    </div>
+    <!-- 第4行：下单时段分布（跨两列；只在「支付订单数」指标下显示） -->
+    <div class="card chart-card wide">
+      <div class="chart-head"><div><span class="t">下单时段分布</span><span class="s">按支付订单数 · 各时段订单占比 · 可对应运营推送与客服排班</span></div></div>
+      <div class="chart-box" id="chart-order-hour"></div>
+    </div>
+    <!-- 第5行：退单时间分析（跨两列，按所选退款指标切换口径：退款单数 / 退款金额 / 各时间段退款率） -->
+    <div class="card chart-card wide" id="card-refund-delay" style="display:none">
+      <div class="chart-head"><div><span class="t" id="t-refund-delay">退单时间分布</span><span class="s" id="s-refund-delay"></span></div></div>
+      <div class="chart-box" id="chart-refund-delay"></div>
+    </div>
+    <!-- 第6行：退款原因分类（跨两列；退款单数 / 退款金额 / 净退款率三个指标下显示，主图换口径） -->
+    <div class="card chart-card wide" id="card-refund-reason" style="display:none">
+      <div class="chart-head"><div><span class="t" id="t-refund-reason">退款原因分类</span><span class="s" id="s-refund-reason"></span></div></div>
+      <div id="refund-reason-cells"></div>
+      <div class="rr-grid">
+        <div><div class="rr-t" id="rr-t-main"></div><div class="chart-box" id="chart-reason-main"></div></div>
+        <div><div class="rr-t" id="rr-t-side"></div><div class="chart-box" id="chart-reason-side"></div></div>
+      </div>
+    </div>
+    <!-- 第7行：月度目标 vs 实际（跨两列；只在「目标达成率」指标下显示） -->
+    <div class="card chart-card wide" id="card-target" style="display:none">
+      <div class="chart-head"><div><span class="t" id="t-target">各月目标达成率</span><span class="s" id="s-target"></span></div></div>
+      <div id="target-cells"></div>
+      <div class="chart-box" id="chart-target"></div>
+    </div>
+    <!-- 第8行：缺口归因——把「欠了多少」拆成「为什么欠」（只在「缺口归因」指标下显示） -->
+    <div class="card chart-card wide" id="card-gap" style="display:none">
+      <div class="chart-head"><div><span class="t" id="t-gap">缺口归因</span><span class="s" id="s-gap"></span></div></div>
+      <div id="gap-cells"></div>
+      <div id="gap-tbl"></div>
+      <div id="gap-verdict" class="gap-verdict"></div>
+    </div>
+  </section>
+  </div>
+
+  <div id="page-user" class="page-panel" hidden>
+    <section class="kpi-wrap">
+      <div class="section-title">用户核心指标 <span style="font-weight:400;color:var(--txt3);font-size:11px">数据仅来自自研小程序（第三方平台无用户身份）· 全站口径，不随品类/IP 变化 · 模拟数据，不可作决策依据</span></div>
+      <div class="mini-grid cols4" id="userKpis"></div>
+    </section>
+    <section class="charts" id="userCharts"></section>
+  </div>
+
+  <div id="page-funnel" class="page-panel" hidden>
+    <section class="kpi-wrap">
+      <div class="section-title">销售漏斗 <span style="font-weight:400;color:var(--txt3);font-size:11px">访问 → 提交 → 支付 → 确认收货 → 复购；加购为可选路径，不作为购买前置步骤；按本期访问用户队列对齐，模拟演示</span></div>
+      <div class="card funnel-wrap" id="funnelBody"></div>
+    </section>
+    <section class="charts">
+      <div class="card chart-card"><div class="chart-head"><div><span class="t">漏斗规模趋势</span><span class="s">各环节用户数按日</span></div></div><div class="chart-box" id="chart-funnel-trend"></div></div>
+      <div class="card chart-card"><div class="chart-head"><div><span class="t">各品类购买转化</span><span class="s">分母 = 期内全部访问用户 · 看哪些品类最能促成支付</span></div></div><div class="chart-box" id="chart-funnel-channel"></div></div>
+    </section>
+  </div>
+
+  <div id="page-member" class="page-panel" hidden>
+    <section class="kpi-wrap">
+      <div class="section-title">会员运营 <span style="font-weight:400;color:var(--txt3);font-size:11px">会员等级与贡献为模拟字段，仅供演示，不作决策或对账依据</span></div>
+      <div class="mini-grid" id="memberKpis"></div>
+    </section>
+    <section class="charts">
+      <div class="card chart-card"><div class="chart-head"><div><span class="t">会员等级分布</span><span class="s">支付用户</span></div></div><div class="chart-box" id="chart-member-level"></div></div>
+      <div class="card chart-card"><div class="chart-head"><div><span class="t">等级营业额贡献</span><span class="s">用户营业额按等级</span></div></div><div class="chart-box" id="chart-member-sales"></div></div>
+      <div class="card chart-card"><div class="chart-head"><div><span class="t">等级复购率</span><span class="s">期内支付会员中发生复购的比例</span></div></div><div class="chart-box" id="chart-member-repurchase"></div></div>
+      <div class="card chart-card"><div class="chart-head"><div><span class="t">等级客单价</span><span class="s">营业额 ÷ 支付订单数（各等级）</span></div></div><div class="chart-box" id="chart-member-aov"></div></div>
+      <div class="card chart-card wide"><div class="chart-head"><div><span class="t">各等级实名占比</span><span class="s">实名可以扫清抽赏门槛</span></div></div><div class="chart-box" id="chart-member-channel"></div></div>
+    </section>
+  </div>
+</div>
+
+<div class="defcard" id="defcard"></div>
+
+<script>
+/* ============ 常量与维度 ============ */
+const CHANNELS = ['小红书','小程序','抖音'];
+const CHANNEL_MODULES = {
+  '小红书':['小红书现货商城','小红书预售商城','小红书预售/现货混合商城'],
+  '抖音':['抖音现货商城','抖音预售商城','抖音预售现货混合商城'],
+  '小程序':['小程序现货','小程序预售','小程序预售/现货','小程序一番赏','小程序吃谷机','小程序盲盒机']
+};
+const MODULES = CHANNELS.flatMap(c=>CHANNEL_MODULES[c]);
+// 抽赏类玩法：抽出即不可退，不产生退款流水
+const NO_REFUND_MODULES = new Set(['小程序一番赏','小程序盲盒机','小程序吃谷机']);
+const DRAW_MODULES = NO_REFUND_MODULES; // 抽赏类：不退款 + 运费按订单单独计（不挂商品）
+// —— 用户侧数据边界 ——
+// 小红书 / 抖音 是我们入驻的第三方平台，我们只是商家端后台的使用者：
+// 只能拿到平台回传的订单与结算数据，拿不到注册、访问、画像、会员信息。
+// 只有自研小程序掌握完整用户身份，因此「用户 / 画像 / 会员」三页的数据全部且仅来自小程序。
+const USER_CHANNEL = '小程序';
+// 小程序实名限制：实名后才可浏览/购买抽赏类（一番赏 / 盲盒机 / 吃谷机），未实名只能逛普通商城
+const LOTTERY_MODULES = ['小程序一番赏','小程序吃谷机','小程序盲盒机'];
+const NORMAL_MODULES = ['小程序现货','小程序预售','小程序预售/现货'];
+const REALNAME_RATE = 0.74; // 注册后完成实名的比例（虚拟）
+const FREIGHT_METRICS = new Set(['freightIncome','freightRefund','totalNetRevenue']);
+const MODULE_CHANNEL = {};
+MODULES.forEach(m=>{ const c=CHANNELS.find(c=>CHANNEL_MODULES[c].includes(m)); MODULE_CHANNEL[m]=c; });
+const MODULE_W = {
+  '小红书现货商城':1.3,'小红书预售商城':0.9,'小红书预售/现货混合商城':1.1,
+  '抖音现货商城':1.5,'抖音预售商城':1.0,'抖音预售现货混合商城':1.2,
+  '小程序现货':1.1,'小程序预售':0.8,'小程序预售/现货':1.0,
+  '小程序一番赏':1.4,'小程序吃谷机':0.7,'小程序盲盒机':1.2
+};
+const IPS = ['LABUBU','MOLLY','SKULLPANDA','DIMOO','CRYBABY','PUCKY','Hirono小野','吾皇万睡','KAKAO FRIENDS','三丽鸥','迪士尼','宝可梦','蜡笔小新','初音未来','鬼灭之刃'];
+const CATEGORIES = ['盲盒','手办','搪胶毛绒','景品','卡牌','徽章吧唧','亚克力立牌','贴纸','冰箱贴','钥匙扣','挂件','毛绒公仔','拼装模型','一番赏','谷子','流沙麻将'];
+const SUFFIX = ['系列','限定款','典藏版','第三代','联名款','正版周边','礼盒装','经典款'];
+const PIE_COLORS = ['#7c5cf6','#0891b2','#e8930c','#db2777','#3b82f6','#059669','#a855f7','#e11d48','#0d9488','#c99a06','#4f46e5','#65a30d'];
+const PAGE_METRICS={count:{format:'int'},rate:{format:'percent'},money2:{format:'money'}};
+const PAGE_DEF=(name,formula,cycle,source,note,direction)=>({name,formula,cycle,source,note:note||'',direction:direction||'positive'});
+const PAGE_DEFS={
+  '新增用户':PAGE_DEF('新增用户','查询期内首次注册的用户数','注册日切片','虚拟用户明细','全量虚拟演示数据'),
+  '访问用户':PAGE_DEF('访问用户','查询期内有过访问行为的用户数','访问日切片','虚拟用户明细','全量虚拟演示数据'),
+  '加购用户':PAGE_DEF('加购用户','查询期内加入购物车过的用户数；加购为可选路径，不是购买前置','加购日切片','虚拟用户明细','部分用户可不加购直接下单'),
+  '直购用户':PAGE_DEF('直购用户','查询期内支付成功且未加购购物车直接下单的用户数','支付日切片','虚拟用户明细','配送/下单无需先加购物车'),
+  '提交订单用户':PAGE_DEF('提交订单用户','查询期内提交订单的用户数','提交日切片','虚拟用户明细','可从访问直接提交，不必须经过加购'),
+  '支付用户':PAGE_DEF('支付用户','查询期内支付成功的用户数','支付日切片','虚拟用户明细','全量虚拟演示数据'),
+  '确认收货用户':PAGE_DEF('确认收货用户','查询期内确认收货的用户数','确认日切片','虚拟用户明细','按虚拟确认收货日归期'),
+  '实名用户':PAGE_DEF('实名用户','查询期内注册且已完成实名认证的用户数','注册日切片','虚拟用户明细','小程序实名后才有抽赏类购买资格'),
+  '新客实名率':PAGE_DEF('新客实名率','期内已实名用户 ÷ 期内新增用户','查询期计算','虚拟用户明细','同一批注册人群（期内注册）的实名完成度，天然 ≤100%；分母是新客，不是全部支付用户'),
+  '实名用户占比':PAGE_DEF('实名用户占比','已实名支付用户 ÷ 支付用户','查询期计算','虚拟用户明细','未实名用户只能浏览普通商城，无法进入抽赏类'),
+  '存量用户数':PAGE_DEF('存量用户数','截至查询期末，注册满 30 天的用户数','期末时点快照','虚拟用户明细','注册满 30 天视为存量用户；身份类指标，不受品类/IP 筛选'),
+  '存量用户营业额':PAGE_DEF('存量用户营业额','存量用户在本期支付产生的订单金额合计（未扣退款）','支付日切片','订单表（一人多单）','仅统计注册满 30 天的用户；金额取自订单表，一人多单时按单累加，受品类/IP 筛选'),
+  '存量用户复购率':PAGE_DEF('存量用户复购率','存量用户中本期支付 ≥2 单的人数 ÷ 存量用户中本期支付人数','查询期计算','订单表（一人多单）','存量=注册满 30 天；复购按订单表真实计算，同一人本期第 2 单及以后视为复购'),
+  '存量活跃率':PAGE_DEF('存量活跃率','存量用户中本期有支付行为的人数 ÷ 存量用户总数','查询期计算','虚拟用户明细','分母是全部存量池，不是本期支付的人；与「存量用户复购率」分母不同，两者不可互相替代'),
+  '直购占比':PAGE_DEF('直购占比','直购用户 ÷ 支付用户','查询期计算','虚拟用户明细','衡量不经加购直接购买的比例'),
+  '提交转化率':PAGE_DEF('提交转化率','提交订单用户 ÷ 访问用户','查询期计算','虚拟用户明细','主链路不要求先加购'),
+  '支付转化率':PAGE_DEF('支付转化率','支付用户 ÷ 访问用户','查询期计算','虚拟用户明细','全链路核心转化指标'),
+  '确认收货率':PAGE_DEF('确认收货率','确认收货用户 ÷ 支付用户','查询期计算','虚拟用户明细','按虚拟确认收货日归期'),
+  '用户营业额':PAGE_DEF('用户营业额','支付用户关联订单金额合计（未扣退款）','支付日切片','虚拟用户明细','未扣退款，与营收页「营业额」同口径'),
+  '用户退款额':PAGE_DEF('用户退款额','退款用户关联退款金额合计','虚拟退款完成日切片','虚拟用户明细','按虚拟退款完成日归期'),
+  '女用户占比':PAGE_DEF('女用户占比','女性支付用户 ÷ 支付用户','查询期计算','虚拟用户画像字段','全量虚拟演示数据'),
+  '25-30 岁占比':PAGE_DEF('25-30 岁占比','25-30 岁支付用户 ÷ 支付用户','查询期计算','虚拟用户画像字段','全量虚拟演示数据'),
+  '新一线占比':PAGE_DEF('新一线占比','新一线城市支付用户 ÷ 支付用户','查询期计算','虚拟用户画像字段','全量虚拟演示数据'),
+  '门店来源占比':PAGE_DEF('门店来源占比','A/B/C/D 门店扫码注册的支付用户合计 ÷ 支付用户','查询期计算','虚拟用户来源字段（不含直接注册）','全量虚拟演示数据'),
+  '金赏会员占比':PAGE_DEF('金赏会员占比','金赏支付用户 ÷ 支付用户','查询期计算','虚拟会员等级字段','会员等级：新会员 / 铜赏 / 银赏 / 金赏'),
+  '支付会员用户':PAGE_DEF('支付会员用户','查询期内支付成功的会员用户数','支付日切片','虚拟用户明细','含新会员及各等级会员'),
+  '会员营业额':PAGE_DEF('会员营业额','支付会员用户关联订单金额合计（未扣退款）','支付日切片','虚拟用户明细','未扣退款，与营收页「营业额」同口径'),
+  '会员复购率':PAGE_DEF('会员复购率','期内支付 ≥2 单的会员用户 ÷ 期内支付会员用户','查询期计算','订单表（一人多单）','用户维度去重复购率，不是订单维度的复购占比'),
+  '高等级会员占比':PAGE_DEF('高等级会员占比','（银赏 + 金赏）支付用户 ÷ 支付用户','查询期计算','虚拟会员等级字段','会员等级：新会员 / 铜赏 / 银赏 / 金赏'),
+  '会员贡献占比':PAGE_DEF('会员贡献占比','会员营业额 ÷ 小程序渠道营业额','查询期计算','订单表 + 小程序订单流水','分子分母同为「未扣退款」口径，均受 IP / 品类筛选；小程序约 94% 的订单可关联会员身份，其余为未登录直购，故占比接近但低于 100%'),
+  '会员客单价':PAGE_DEF('会员客单价','会员营业额 ÷ 支付订单数','查询期计算','订单表（一人多单）','与营收页客单价同口径：分母是支付订单数，不是支付人数；一人多单后两者不再相等'),
+  '会员退款用户占比':PAGE_DEF('会员退款用户占比','退款会员用户 ÷ 支付会员用户','虚拟退款完成日切片','虚拟用户明细','按虚拟退款完成日归期')
+};
+const BAR_COLORS = ['#7c5cf6','#a855f7','#0891b2','#0e9fba','#e8930c','#d99a06','#db2777','#e11d48','#3b82f6','#059669'];
+
+/* ============ 指标配置（V3 口径定稿 / 核心卡 / 数据缺口标注） ============ */
+const VER='v8.7', DEF_DATE='2026-12-07';
+const METRICS = {
+  /* ---- 组1 营收与售后 ---- */
+  netRevenue:{name:'净营业额',type:'calc',format:'money',group:'amount',direction:'positive',core:true,
+    formula:'营业额 − 退款金额；扣退款后的营收口径',cycle:'查询时间区间累计',source:'订单明细 + 退款流水派生',
+    note:'退款按虚拟退款完成日归期、不含运费退款；全量虚拟演示数据'},
+  revenue:{name:'营业额',type:'sum',format:'money',group:'amount',direction:'positive',
+    formula:'所选周期内成交订单的商品营业额合计（未扣退款）',cycle:'查询时间区间累计',source:'各渠道订单明细',
+    note:'未扣退款，决策请优先看净营业额'},
+  targetRate:{name:'目标达成率',type:'calc',format:'percent',group:'amount',direction:'positive',rate:true,dims:['channel'],noProduct:true,
+    formula:'净营业额 ÷ 本期目标；目标由经营计划按「月 × 渠道」下发，按自然日折算到查询区间',cycle:'查询时间区间计算',source:'经营计划系统 API（虚拟响应）',
+    note:'目标只按「月 × 渠道」下发，不随品类 / IP / 模块变化：筛选品类后达成率会变小，那表示该范围对总目标的贡献度，不是目标被改了'},
+  refundAmount:{name:'退款金额',type:'sum',format:'money',group:'amount',direction:'reverse',
+    formula:'所选周期内实际退回买家的金额合计',cycle:'查询时间区间累计',source:'退款流水',
+    note:'按虚拟退款完成日归期；不含运费退款；一番赏/盲盒机/吃谷机虚拟退款恒为 0'},
+  netRefundRate:{name:'净退款率',type:'ratio',num:'refundAmount',den:'revenue',format:'percent',group:'amount',direction:'reverse',rate:true,core:true,
+    formula:'退款金额 ÷ 营业额；金额口径退款率，可跨周期 / 渠道比较',cycle:'查询时间区间计算',source:'订单明细 + 退款流水派生',
+    note:'替代原「退款单数 ÷ 成交单数」错误口径；比率不可跨维度相加'},
+  refundOrders:{name:'退款单数',type:'sum',format:'int',group:'amount',direction:'reverse',
+    formula:'所选周期内发生退款的订单笔数（含部分退款）',cycle:'查询时间区间累计',source:'退款申请记录',
+    note:'一番赏/盲盒机/吃谷机虚拟退款恒为 0；按虚拟退款完成日归期；跨品类比较请优先看净退款率'},
+  serviceFee:{name:'平台服务费',type:'sum',format:'money',group:'amount',direction:'reverse',dims:['channel'],noProduct:true,
+    formula:'小红书 / 抖音 净营业额 × 6%；小程序自研不收',cycle:'查询时间区间累计',source:'平台结算单（虚拟）',
+    note:'净营业额 = 营业额 − 退款金额；仅第三方平台收取，小程序为 0；只按渠道拆分，不按 IP/品类/模块拆',
+    zeroMsg:'小程序自研不收平台服务费'},
+  grossProfit:{name:'毛利',type:'sum',format:'money',group:'amount',direction:'neutral',demo:true,
+    formula:'虚拟口径：营业额 × (28%~54% 随机系数)',cycle:'查询时间区间累计',source:'虚拟生成（虚拟成本 / 佣金系数）',
+    note:'虚拟毛利率口径，仅供演示；全量虚拟数据，不作决策或对账依据'},
+  drawRepurchaseRate:{name:'抽赏复购率',type:'ratio',num:'repurchaseOrders',den:'paidOrders',format:'percent',group:'amount',direction:'positive',rate:true,only:'draw',dims:['ip','module'],
+    formula:'一番赏 / 盲盒机 / 吃谷机的复购订单数 ÷ 这三个模块的支付订单数',cycle:'查询时间区间计算',source:'订单明细 + 用户历史订单派生',
+    note:'只看抽赏类模块，其余模块不进分子分母；订单维度占比，不是用户去重复购率；抽赏只在小程序渠道，拆分维度只留 IP 与抽赏模块（一番赏 / 盲盒机 / 吃谷机）'},
+  gapAttr:{name:'缺口归因',type:'calc',format:'money',group:'amount',direction:'reverse',dims:['channel'],noProduct:true,
+    formula:'缺口 = 本期目标 − 净营业额；再拆成三块相加：退款侵蚀（本期退款金额）+ 单量效应（单量差 × 环比期客单价）+ 客单价效应（单量 × 客单价差）',
+    cycle:'查询时间区间计算',source:'经营计划目标 × 订单表 × 退款流水',
+    note:'正数=没达标（缺口），负数=超额。客单价 = 营业额 ÷ 支付订单数（与「客单价」卡同口径，未扣退款）；单量/客单价效应按「客单价维持环比期水平」折算，是归因假设、不是事实，所以两项只用来比大小、不用来对账；退款侵蚀与退款原因分类同源（同一批退款单）',
+    noteExtra:'追平顺序：先止损退款，再补毛额'},
+  freightIncome:{name:'运费收入',type:'sum',format:'money',group:'freight',direction:'positive',dims:['channel','module','category'],
+    formula:'商城运费已拆分到商品；抽赏类运费按订单单独计算',cycle:'查询时间区间累计',source:'订单运费明细（模拟）',
+    note:'抽赏类（一番赏/盲盒机/吃谷机）运费单独计，商品榜中合为「运费项目」一行，不拆分到商品；按渠道/模块/品类拆，IP 意义弱'},
+  freightRefund:{name:'运费退款',type:'sum',format:'money',group:'freight',direction:'reverse',dims:['channel','module','category'],
+    formula:'随商品退款一并退回买家的运费合计',cycle:'查询时间区间累计',source:'退款流水运费部分（模拟）',
+    note:'按虚拟退款完成日归期；抽赏类虚拟退款为 0，运费收入按订单单独计；按渠道/模块/品类拆，IP 意义弱'},
+  freightCost:{name:'运费成本',type:'sum',format:'money',group:'freight',direction:'reverse',dims:['channel','category'],
+    formula:'正向发货成本 + 退单逆向运费成本（仅小红书用户退单产生回寄运费）',cycle:'查询时间区间累计',source:'物流面单 + 退单回寄（虚拟）',
+    note:'合并口径：正向发货成本按包裹计，退单逆向成本按小红书退单笔数计；按渠道/品类拆，IP/模块意义弱'},
+  totalNetRevenue:{name:'综合净营业额',type:'calc',format:'money',group:'freight',direction:'positive',core:true,
+    formula:'净营业额 + 运费收入 − 运费退款；含运费的完整营收',cycle:'查询时间区间累计',source:'订单 + 退款 + 运费明细派生',
+    note:'商品口径净营业额 + 运费收支；不含成本项'},
+
+  /* ---- 组2 交易与用户 ---- */
+  paidOrders:{name:'支付订单数',type:'sum',format:'int',group:'trade',direction:'positive',core:true,
+    formula:'所选周期内支付成功的订单笔数（含后续全额退款）',cycle:'查询时间区间累计',source:'支付成功流水',
+    note:'未扣全额退款单，为毛口径；归期按下单日'},
+  totalOrders:{name:'提交订单数',type:'sum',format:'int',group:'trade',direction:'positive',
+    formula:'所选周期内提交成功的订单笔数（含未支付）',cycle:'查询时间区间累计',source:'订单提交日志',
+    note:'原名「总单数」，为转化率分母'},
+  attachRate:{name:'连带率',type:'ratio',num:'netUnitsSold',den:'paidOrders',format:'decimal',group:'trade',direction:'positive',rate:true,core:true,
+    formula:'净售出商品件数（已扣虚拟退货件数）÷ 支付订单数',cycle:'查询时间区间计算',source:'订单商品明细 + 虚拟退货件数字段',
+    note:'全量虚拟口径：已扣虚拟退货件数；仅供演示'},
+  avgOrderValue:{name:'客单价',type:'ratio',num:'revenue',den:'paidOrders',format:'money',group:'trade',direction:'neutral',rate:true,
+    formula:'营业额 ÷ 支付订单数；比率指标，不可跨维度相加',cycle:'查询时间区间计算',source:'订单维度派生',
+    note:'高低受商品结构影响，无绝对好坏，按区间判断'},
+  repurchaseRate:{name:'订单复购占比',type:'ratio',num:'repurchaseOrders',den:'paidOrders',format:'percent',group:'trade',direction:'positive',rate:true,
+    formula:'复购订单数 ÷ 支付订单数；比率指标，不可跨维度相加',cycle:'查询时间区间计算',source:'用户历史订单派生',
+    note:'订单维度占比，非用户维度复购率（缺用户去重字段）'},
+  unitsSold:{name:'售出商品数',type:'sum',format:'int',group:'trade',direction:'positive',
+    formula:'所选周期内成交订单中包含的商品件数（gross，未扣退货）',cycle:'查询时间区间累计',source:'订单商品明细',
+    note:'gross 件数口径；连带率已使用虚拟退货件数扣减后的净件数'},
+
+  /* ---- 组3 履约与库存 ---- */
+  shippedOrders:{name:'发货订单',type:'sum',format:'int',group:'fulfill',direction:'positive',
+    formula:'所选周期内已仓库发货的订单笔数',cycle:'查询时间区间累计',source:'仓储发货记录',note:''},
+  shippingPackages:{name:'发货包裹数',type:'sum',format:'int',group:'fulfill',direction:'positive',
+    formula:'所选周期内发出的物流包裹个数（一单可多包裹）',cycle:'查询时间区间累计',source:'物流面单记录',note:''},
+  confirmedOrders:{name:'确认收货订单',type:'sum',format:'int',group:'fulfill',direction:'positive',
+    formula:'所选周期内买家已确认收货的订单笔数',cycle:'查询时间区间累计',source:'订单状态流水',note:''},
+  inventory:{name:'库存件数',type:'stock',format:'int',group:'fulfill',direction:'range',core:true,dims:['ip','category'],
+    formula:'所选周期最后一天的在库商品件数（时点存量，非累计）',cycle:'期末时点快照',source:'库存台账',
+    note:'非越低越好：过低断货风险、过高占资金，按安全库存区间判断'},
+  inventoryAmount:{name:'库存金额',type:'stockAmt',format:'money',group:'fulfill',direction:'range',demo:true,dims:['ip','category'],
+    formula:'期末在库件数 × 虚拟成本单价（售价的 45%~70%）',cycle:'期末时点快照',source:'虚拟生成（虚拟库存成本单价）',
+    note:'虚拟成本单价口径，仅供演示；反映资金占用，非越低越好'}
+};
+const METRIC_GROUPS=[
+  {key:'amount',name:'营收与售后'},
+  {key:'freight',name:'运费'},
+  {key:'trade',name:'交易与用户'},
+  {key:'fulfill',name:'履约与库存'}
+];
+const METRIC_KEYS=Object.keys(METRICS);
+const ORDER_METRICS=new Set(['totalOrders','paidOrders','refundOrders','shippingPackages','confirmedOrders','shippedOrders']);
+const BAND_METRICS=new Set(['revenue','netRevenue','grossProfit','refundAmount','unitsSold','inventory','inventoryAmount','freightIncome','freightRefund','totalNetRevenue']);
+const MIN_SAMPLE=10; // 比率类商品榜最小成交量门槛，防低样本 100% 霸榜
+
+/* ============ 日期工具 ============ */
+const DATA_START='2026-06-01', DATA_END='2026-12-07';
+function fmtDate(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function addDays(dateStr,n){const d=new Date(dateStr+'T00:00:00');d.setDate(d.getDate()+n);return fmtDate(d);}
+function dateRange(a,b){const out=[];let c=a;let guard=0;while(c<=b&&guard++<800){out.push(c);c=addDays(c,1);}return out;}
+const ALL_DATES = dateRange(DATA_START,DATA_END);
+
+/* ============ 种子随机数 ============ */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+const rnd = mulberry32(20261207);
+
+/* ============ 商品池 ============ */
+const PRODUCTS=[];
+IPS.forEach((ip,ii)=>CATEGORIES.forEach((cat,ci)=>{
+  if((ii*7+ci*5)%3!==0)return;
+  PRODUCTS.push({name:ip+' '+cat+' '+SUFFIX[(ii+ci)%SUFFIX.length],ip,category:cat,w:Math.max(1,15-ii)+Math.floor(rnd()*6)});
+}));
+const PW_TOTAL=PRODUCTS.reduce((s,p)=>s+p.w,0);
+function pickProduct(){let r=rnd()*PW_TOTAL;for(const p of PRODUCTS){r-=p.w;if(r<=0)return p;}return PRODUCTS[PRODUCTS.length-1];}
+
+/* ============ 生成模拟数据 ============ */
+// 下单时段分布：用独立随机源，不改变主数据序列；晚间 18~21 点为高峰、凌晨为低谷
+const HOUR_RND=mulberry32(20261210);
+const HOUR_W=[2,1,1,1,1,2,4,7,9,11,12,11,9,10,11,12,14,17,20,19,16,12,7,4];
+const HOUR_SUM=HOUR_W.reduce((a,b)=>a+b,0);
+function pickHour(){let r=HOUR_RND()*HOUR_SUM;for(let h=0;h<24;h++){r-=HOUR_W[h];if(r<=0)return h;}return 23;}
+const HOUR_BANDS=[
+  {name:'凌晨 00–05',from:0,to:5},{name:'早晨 06–08',from:6,to:8},
+  {name:'上午 09–12',from:9,to:12},{name:'下午 13–17',from:13,to:17},
+  {name:'晚间 18–22',from:18,to:22},{name:'深夜 23',from:23,to:23}
+];
+// 退单时间分布：支付后退单延迟档位（独立随机源，不扰动主数据序列）
+// 0=30分钟内 1=30分钟-1小时 2=1-24小时 3=1-7天
+const RFND_RND=mulberry32(20261211);
+const RFND_W=[0.22,0.16,0.44,0.18];
+const REFUND_DELAY_BANDS=[
+  {name:'支付后 30 分钟内',short:'≤30分钟'},
+  {name:'支付后 30 分钟–1 小时',short:'30分–1小时'},
+  {name:'支付后 1–24 小时',short:'1–24小时'},
+  {name:'支付后 1–7 天',short:'1–7天'}
+];
+function pickRefundBand(){let r=RFND_RND(),acc=0;for(let i=0;i<RFND_W.length;i++){acc+=RFND_W[i];if(r<=acc)return i;}return RFND_W.length-1;}
+// 退款原因：同一套原因与权重，既用于 RECORDS 汇总行（全渠道），也用于 ORDERS 订单明细（小程序）
+// 用独立随机源，保证加这套字段不会挪动主数据序列（否则所有历史数字都会变）
+const RFND_REASONS=['不想要了','商品质量问题','发错货 / 漏发','物流破损','发货太慢','客服协商退款','其他'];
+const RFND_REASON_W=[30,18,8,12,10,15,7];
+const REASON_RND=mulberry32(20261212);
+function pickReason(){
+  let r=REASON_RND()*100,acc=0;
+  for(let i=0;i<RFND_REASON_W.length;i++){acc+=RFND_REASON_W[i];if(r<=acc)return RFND_REASONS[i];}
+  return RFND_REASONS[RFND_REASONS.length-1];
+}
+const RECORDS=[];
+// 小体量数据下 Math.round(n*rate) 会把退款/确认/复购整批归零，改用逐单伯努利抽样（期望值等于 n*rate）
+function cntOf(n,p){let c=0;for(let i=0;i<n;i++)if(rnd()<p)c++;return c;}
+ALL_DATES.forEach((date,di)=>{
+  const wd=new Date(date+'T00:00:00').getDay();
+  const weekFactor=(wd===0||wd===6)?1.22:1;
+  const growth=1+di*0.0026;
+  MODULES.forEach(mod=>{
+    const cnt=1+(rnd()<0.62?1:0);
+    for(let k=0;k<cnt;k++){
+      const p=pickProduct();
+      const base=(0.6+rnd()*2.2)*weekFactor*growth*(MODULE_W[mod]||1);
+      const totalOrders=Math.max(1,Math.round(base));
+      const paidOrders=Math.max(0,Math.round(totalOrders*(0.72+rnd()*0.22)));
+      const unitsSold=Math.round(paidOrders*(1.05+rnd()*1.4));
+      const price=40+rnd()*300;
+      const revenue=Math.round(unitsSold*price);
+      const noRefund=NO_REFUND_MODULES.has(mod); // 一番赏/盲盒机/吃谷机不产生退款
+      const refundOrders=noRefund?0:cntOf(paidOrders,0.03+rnd()*0.09);
+      const refundAmount=noRefund?0:Math.round(refundOrders*price*(0.85+rnd()*0.15));
+      // 运费：抽赏类按订单单独计算（有运费收入，但在商品榜中不拆分到具体商品）
+      const freightUnit=8+rnd()*7;
+      const chargeRate=noRefund?(0.55+rnd()*0.4):(mod.indexOf('预售')>=0?0.2+rnd()*0.2:0.4+rnd()*0.3);
+      const freightIncome=Math.round(paidOrders*chargeRate*freightUnit);
+      const shippingPackages=Math.max(1,Math.round(paidOrders*(0.82+rnd()*0.16)));
+      const ch=MODULE_CHANNEL[mod];
+      // 总运费成本 = 正向发货成本 + 退单逆向成本（仅小红书用户退单产生回寄运费）
+      const freightCostBase=Math.round(shippingPackages*(4+rnd()*3));
+      const returnFreightCost=(ch==='小红书'&&refundOrders>0)?Math.round(refundOrders*(8+rnd()*5)):0;
+      const freightCost=freightCostBase+returnFreightCost;
+      const freightRefund=noRefund?0:Math.round(freightIncome*(refundOrders/Math.max(1,paidOrders))*(0.8+rnd()*0.2));
+      // 全量虚拟字段：虚拟确认收货日、虚拟退款完成日、虚拟退货件数
+      const confirmedOrders=cntOf(paidOrders,0.55+rnd()*0.3);
+      const returnUnits=Math.min(unitsSold,Math.round(refundOrders*(0.8+rnd()*0.7)));
+      const netUnitsSold=unitsSold-returnUnits;
+      const refundPostShare=noRefund?0:(0.35+rnd()*0.45);
+      const refundBeforeAmount=Math.round(refundAmount*(1-refundPostShare));
+      const refundAfterAmount=refundAmount-refundBeforeAmount;
+      const refundBeforeOrders=Math.round(refundOrders*(1-refundPostShare));
+      const refundAfterOrders=refundOrders-refundBeforeOrders;
+      // 该行退款单按原因拆开：单数逐单抽，金额按单数比例分摊到原因（合计仍等于该行退款金额）
+      const reasonCnt={};
+      for(let ri=0;ri<refundOrders;ri++){const rs=pickReason();reasonCnt[rs]=(reasonCnt[rs]||0)+1;}
+      const reasonAmt={};
+      if(refundOrders>0&&refundAmount>0)for(const rs in reasonCnt)reasonAmt[rs]=Math.round(refundAmount*reasonCnt[rs]/refundOrders);
+      const freightRefundBefore=Math.round(freightRefund*(1-refundPostShare));
+      const freightRefundAfter=freightRefund-freightRefundBefore;
+      // 平台服务费：仅小红书 / 抖音按净营业额的 6% 计费，小程序自研不收
+      const serviceFee=(ch==='小红书'||ch==='抖音')?Math.round((revenue-refundAmount)*0.06):0;
+      // 备用模拟要素：平台佣金（按渠道）、营销投放、其他运营费用（当前不展示为卡片）
+      const commissionRate=ch==='小红书'?(0.05+rnd()*0.03):(ch==='抖音'?(0.04+rnd()*0.03):(0.01+rnd()*0.02));
+      const commission=Math.round(revenue*commissionRate);
+      const marketingCost=Math.round(revenue*(0.03+rnd()*0.06));
+      const otherCost=Math.round(revenue*(0.02+rnd()*0.04));
+      RECORDS.push({
+        date,hour:pickHour(),channel:ch,module:mod,ip:p.ip,category:p.category,product:p.name,
+        revenue,
+        grossProfit:Math.round(revenue*(0.28+rnd()*0.26)),
+        commission,marketingCost,otherCost,serviceFee,returnFreightCost,
+        refundDelayBand:pickRefundBand(),
+        totalOrders,paidOrders,unitsSold,netUnitsSold,returnUnits,refundOrders,refundAmount,
+        refundBeforeAmount,refundAfterAmount,refundBeforeOrders,refundAfterOrders,reasonCnt,reasonAmt,
+        unitCost:Math.round(price*(0.45+rnd()*0.25)),
+        freightIncome,freightRefund,freightRefundBefore,freightRefundAfter,freightCost,
+        repurchaseOrders:cntOf(paidOrders,0.08+rnd()*0.22),
+        shippingPackages,
+        inventory:Math.round(8+rnd()*62),
+        confirmedOrders,
+        shippedOrders:Math.round(paidOrders*(0.68+rnd()*0.27))
+      });
+    }
+  });
+});
+
+/* ============ 数据层 V8.0：USER 身份表 + ORDER 订单事实表 ============ */
+// 拆表动机：旧版 USERS 一人一单，老客复购无法建模；且与营收页 RECORDS（汇总行）互不相干，
+// 导致「会员贡献占比 2.6%」这类算不出来的数。新版：USERS 只存身份，ORDERS 存一人多单事实。
+const M_RND = mulberry32(20261209);
+const D_IX = {}; ALL_DATES.forEach((d, i) => { D_IX[d] = i; });
+const DAY_N = ALL_DATES.length;
+const IDENT_COVER = 0.94; // 小程序订单可关联用户身份的比例（抽赏必须实名，仅少量普通商城未登录直购）
+const USER_CHANNEL2 = '小程序';
+const USER_LEVELS = ['新会员', '铜赏', '银赏', '金赏'];
+const GENDERS = ['女', '男', '未知'];
+const AGE_BANDS = ['18 以下', '18-24', '25-30', '31-40', '40 以上'];
+const CITY_TIERS = ['一线', '新一线', '二线', '三线及以下'];
+const USER_SOURCES = ['A门店', 'B门店', 'C门店', 'D门店', '直接注册'];
+const STORE_SOURCES = ['A门店', 'B门店', 'C门店', 'D门店'];
+const REFUND_REASONS = RFND_REASONS;      // 与 RECORDS 汇总行同一套原因，避免两页说法不一致
+const REFUND_REASON_W = RFND_REASON_W;
+
+function mCnt(n, p) { let c = 0; for (let i = 0; i < n; i++) if (M_RND() < p) c++; return c; }
+function mPick(list, weights) {
+  if (!weights) return list[Math.floor(M_RND() * list.length)];
+  const total = weights.reduce((s, w) => s + w, 0); let r = M_RND() * total;
+  for (let i = 0; i < list.length; i++) { r -= weights[i]; if (r <= 0) return list[i]; }
+  return list[list.length - 1];
+}
+// 注册日权重：全期缓慢增长 + 周末小峰
+const REG_CUM = []; let regAcc = 0;
+ALL_DATES.forEach((d, i) => {
+  const wd = new Date(d + 'T00:00:00').getDay();
+  regAcc += (1 + i * 0.0042) * ((wd === 0 || wd === 6) ? 1.16 : 1);
+  REG_CUM.push(regAcc);
+});
+function pickRegIdx() {
+  const r = M_RND() * regAcc; let lo = 0, hi = DAY_N - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (REG_CUM[m] < r) lo = m + 1; else hi = m; }
+  return lo;
+}
+
+const N_HIST = 800;   // 数据期之前已注册的老客（存量池的真实来源）
+const N_NEW = 1000;    // 期内新注册
+const USERS = [];
+
+// 1) 历史用户：注册在数据期之前，regIdx=-1（视为期前已存在）
+for (let i = 0; i < N_HIST; i++) {
+  const off = Math.floor(M_RND() * 243); // 2025-10-01 起 243 天
+  const realName = M_RND() < 0.86;
+  USERS.push({
+    id: 'U' + (10000 + i), regDate: addDays('2025-10-01', off), regIdx: -1, hist: true,
+    gender: mPick(GENDERS, [48, 42, 10]), age: mPick(AGE_BANDS, [4, 25, 32, 25, 14]),
+    city: mPick(CITY_TIERS, [18, 30, 28, 24]),
+    source: mPick(USER_SOURCES, [24, 22, 18, 16, 20]),
+    realName, realIdx: realName ? -1 : -1, lotteryBlocked: !realName && M_RND() < 0.24,
+    act: 0.25 + Math.pow(M_RND(), 2) * 2.3,
+    level: '新会员', nOrder: 0, sumAmt: 0, firstDay: -1, lastDay: -1, visitDays: []
+  });
+}
+// 2) 期内注册用户
+const END_IDX = DAY_N - 1;
+for (let i = 0; i < N_NEW; i++) {
+  const ri = pickRegIdx();
+  const realName = M_RND() < 0.74;
+  USERS.push({
+    id: 'U' + (10000 + N_HIST + i), regDate: ALL_DATES[ri], regIdx: ri, hist: false,
+    gender: mPick(GENDERS, [48, 42, 10]), age: mPick(AGE_BANDS, [4, 25, 32, 25, 14]),
+    city: mPick(CITY_TIERS, [18, 30, 28, 24]),
+    source: mPick(USER_SOURCES, [24, 22, 18, 16, 20]),
+    realName, realIdx: realName ? Math.min(ri + Math.floor(M_RND() * 3), END_IDX) : -1,
+    lotteryBlocked: !realName && M_RND() < 0.42,
+    act: 0.25 + Math.pow(M_RND(), 2) * 2.3,
+    level: '新会员', nOrder: 0, sumAmt: 0, firstDay: -1, lastDay: -1, visitDays: []
+  });
+}
+// 按注册日排序（历史用户 regIdx=-1 自然排在最前），保证「注册日 ≤ 当日」是一个前缀
+USERS.sort((a, b) => a.regIdx - b.regIdx);
+USERS.forEach((u, i) => { u.idx = i; u.realNameDate = u.realIdx >= 0 ? ALL_DATES[u.realIdx] : null; });
+const N_USERS = USERS.length;
+const BY_USER = USERS.map(() => []);
+
+/* ---------- 订单事实表 ---------- */
+const ORDERS = [];
+let cursor = 0;
+function pickBuyer(di) {
+  if (cursor === 0) return -1;
+  let best = -1, bw = -1;
+  for (let t = 0; t < 6; t++) {
+    const idx = Math.floor(M_RND() * cursor);
+    const u = USERS[idx];
+    const age = di - u.regIdx; // 历史用户 regIdx=-1 → age=di+1
+    // 活跃度平方放大 → 自然形成二八分布；新注册 28 天内权重更高（首购窗口）
+    const w = u.act * u.act * (1 + 28 / (28 + Math.max(0, age))) * (u.nOrder === 0 ? 2.6 : 1);
+    if (w > bw) { bw = w; best = idx; }
+  }
+  return best;
+}
+RECORDS.forEach(row => {
+  if (row.channel !== USER_CHANNEL2) return;
+  const di = D_IX[row.date];
+  while (cursor < N_USERS && USERS[cursor].regIdx <= di) cursor++;
+  if (cursor === 0) return;
+  const n = mCnt(row.paidOrders, IDENT_COVER);
+  if (!n) return;
+  const pool = [];
+  for (let k = 0; k < n; k++) {
+    const bi = pickBuyer(di);
+    if (bi < 0) continue;
+    const u = USERS[bi];
+    u.nOrder++;
+    const base = row.revenue / Math.max(1, row.paidOrders);
+    const amt = Math.max(9, Math.round(base * (0.55 + M_RND() * 0.95)));
+    const subDay = M_RND() < 0.86 ? di : Math.max(0, di - 1);
+    pool.push({
+      uidx: bi, uid: u.id, day: di,
+      module: row.module, ip: row.ip, category: row.category, product: row.product,
+      orderAmount: amt, units: 1 + (M_RND() < 0.34 ? 1 : 0) + (M_RND() < 0.1 ? 1 : 0),
+      hour: pickHour(),
+      subDate: ALL_DATES[subDay], payDate: row.date,
+      confirmDate: null, refundDate: null, refundAmount: 0, refundReason: null, refundDelayBand: -1,
+      repurchaseDate: null, level: '新会员',
+      gender: u.gender, age: u.age, city: u.city, source: u.source, regDate: u.regDate, realName: u.realName,
+      isRep: false, seq: 0
+    });
+    u.sumAmt += amt;
+  }
+  if (!pool.length) return;
+  // 金额归一：让本行订单合计对齐该行营收，保证用户侧金额与营收页同源可对账
+  const target = Math.round(row.revenue * (n / Math.max(1, row.paidOrders)));
+  const got = pool.reduce((t, o) => t + o.orderAmount, 0);
+  pool.forEach(o => { o.orderAmount = Math.max(9, Math.round(o.orderAmount * (target / Math.max(1, got)))); });
+  const got2 = pool.reduce((t, o) => t + o.orderAmount, 0);
+  pool[pool.length - 1].orderAmount = Math.max(9, pool[pool.length - 1].orderAmount + (target - got2));
+  // 确认收货 / 退款：小体量下行级配额四舍五入会整批归零，改用逐单概率（期望值等于行级比例）
+  const pConf = row.confirmedOrders / Math.max(1, row.paidOrders);
+  const pRef = NO_REFUND_MODULES.has(row.module) ? 0 : row.refundOrders / Math.max(1, row.paidOrders);
+  pool.forEach(o => {
+    if (M_RND() < pConf) {
+      const cd = o.day + 3 + Math.floor(M_RND() * 7);
+      if (cd <= END_IDX) o.confirmDate = ALL_DATES[cd];
+    }
+    if (M_RND() < pRef) {
+      const band = pickRefundBand();
+      const delay = band === 2 ? 1 : band === 3 ? 2 + Math.floor(M_RND() * 5) : 0;
+      const rd = o.day + delay;
+      if (rd <= END_IDX) {
+        o.refundDate = ALL_DATES[rd];
+        o.refundAmount = M_RND() < 0.72 ? o.orderAmount : Math.round(o.orderAmount * (0.4 + M_RND() * 0.5));
+        o.refundReason = mPick(REFUND_REASONS, REFUND_REASON_W);
+        o.refundDelayBand = band;
+      }
+    }
+  });
+  pool.forEach(o => { ORDERS.push(o); BY_USER[o.uidx].push(o); });
+});
+
+/* ---------- 派生：复购序号 / 会员等级 / 访问行为 ---------- */
+USERS.forEach((u, i) => {
+  const list = BY_USER[i];
+  if (!list.length) return;
+  list.sort((a, b) => a.day - b.day);
+  list.forEach((o, k) => {
+    o.seq = k;
+    o.isRep = k > 0;
+    o.repurchaseDate = k > 0 ? o.payDate : null;
+  });
+  u.firstDay = list[0].day;
+  u.lastDay = list[list.length - 1].day;
+});
+// 会员等级：按全期累计实付金额分位定级（真实业务里等级由消费额驱动，不是随机分配）
+const spenders = USERS.filter(u => u.nOrder > 0).map(u => u.sumAmt).sort((a, b) => a - b);
+const pc = p => spenders.length ? spenders[Math.min(spenders.length - 1, Math.floor(p * spenders.length))] : 0;
+const LV = { q40: pc(0.4), q70: pc(0.7), q90: pc(0.9) };
+USERS.forEach((u, i) => {
+  u.level = u.sumAmt >= LV.q90 ? '金赏' : u.sumAmt >= LV.q70 ? '银赏' : u.sumAmt >= LV.q40 ? '铜赏' : '新会员';
+  BY_USER[i].forEach(o => { o.level = u.level; });
+});
+// 访问行为：注册首访 + 订单当日必访 + 浏览日（历史用户有 28% 在期内完全沉默）
+USERS.forEach((u, i) => {
+  const set = new Set();
+  if (u.regIdx >= 0) set.add(u.regIdx);
+  BY_USER[i].forEach(o => set.add(o.day));
+  const silent = u.hist && !BY_USER[i].length && M_RND() >= 0.72;
+  if (!silent) {
+    const lam = u.act * 9.5; // 期望浏览天数
+    let n = Math.floor(lam) + (M_RND() < (lam % 1) ? 1 : 0);
+    if (u.regIdx >= 0) {
+      // 新用户：首访后活跃度指数衰减，形成真实的留存曲线（否则每周留存会一条平线）
+      n = Math.min(n, 18);
+      for (let k = 0; k < n; k++) {
+        const t = Math.floor(-Math.log(1 - M_RND() * 0.98) * 26);
+        if (u.regIdx + t <= END_IDX) set.add(u.regIdx + t);
+      }
+    } else {
+      for (let k = 0; k < n && k < 26; k++) set.add(Math.floor(M_RND() * DAY_N));
+    }
+  }
+  u.visitDays = Array.from(set).sort((a, b) => a - b);
+});
+// 提交未支付：订单表只记已支付单，漏斗「提交→支付」的落差单独落在用户身上
+USERS.forEach((u, i) => {
+  const list = BY_USER[i];
+  if (list.length) { u.submitIdx = D_IX[list[0].subDate]; return; }
+  if (M_RND() < 0.24) {
+    const from = u.regIdx >= 0 ? u.regIdx : 0;
+    u.submitIdx = from + Math.floor(M_RND() * Math.max(1, END_IDX - from + 1));
+  } else u.submitIdx = -1;
+});
+/* ============ 月目标：来自经营计划系统 API（此处为固定虚拟响应） ============ */
+// 真实接法：GET /plan/monthly-target?from=2026-06&to=2026-12 → [{month, channel, target}]
+// 界面会标注「来源 + 同步时间」，消费方式和真接口一致；换成真接口时只替换这一块数据。
+const TARGET_API = {
+  source: '经营计划系统 · /plan/monthly-target',
+  syncedAt: '2026-12-01 08:00',
+  plan: '2026 下半年渠道目标 v3（已审批）',
+  rows: [
+    {month:'2026-06',channel:'小程序',target:155000},{month:'2026-06',channel:'抖音',target:95000},{month:'2026-06',channel:'小红书',target:92000},
+    {month:'2026-07',channel:'小程序',target:158000},{month:'2026-07',channel:'抖音',target:96000},{month:'2026-07',channel:'小红书',target:96000},
+    {month:'2026-08',channel:'小程序',target:190000},{month:'2026-08',channel:'抖音',target:128000},{month:'2026-08',channel:'小红书',target:102000},
+    {month:'2026-09',channel:'小程序',target:193000},{month:'2026-09',channel:'抖音',target:122000},{month:'2026-09',channel:'小红书',target:110000},
+    {month:'2026-10',channel:'小程序',target:195000},{month:'2026-10',channel:'抖音',target:128000},{month:'2026-10',channel:'小红书',target:107000},
+    {month:'2026-11',channel:'小程序',target:225000},{month:'2026-11',channel:'抖音',target:148000},{month:'2026-11',channel:'小红书',target:127000},
+    {month:'2026-12',channel:'小程序',target:235000},{month:'2026-12',channel:'抖音',target:155000},{month:'2026-12',channel:'小红书',target:130000}
+  ]
+};
+const TARGET_MAP = {};
+TARGET_API.rows.forEach(r => { TARGET_MAP[r.month + '|' + r.channel] = r.target; });
+const TARGET_MONTHS = Array.from(new Set(TARGET_API.rows.map(r => r.month))).sort();
+function monthDays(m){ return new Date(+m.slice(0,4), +m.slice(5,7), 0).getDate(); }
+// 某天某渠道的目标：月目标 ÷ 当月天数（按天折算，跨月查询自动切到各月目标）
+function dailyTargetOf(d, ch){
+  const t = TARGET_MAP[d.slice(0,7) + '|' + ch];
+  return t ? t / monthDays(d.slice(0,7)) : 0;
+}
+// 区间目标：逐日逐渠道累加，等价于「各月目标 × 该月在区间内的天数占比」
+// chFilter 可传单个渠道字符串，也可传 Set（渠道筛选集合）
+function targetBetween(a, b, chFilter){
+  const ok = c => !chFilter || (typeof chFilter === 'string' ? c === chFilter : !!chFilter.has && chFilter.has(c));
+  let sum = 0;
+  for (let d = a; d <= b; d = addDays(d, 1)) {
+    for (const ch of CHANNELS) {
+      if (!ok(ch)) continue;
+      sum += dailyTargetOf(d, ch);
+    }
+  }
+  return sum;
+}
+
+/* ============ 聚合 ============ */
+function aggregate(rows,key){
+  const m=METRICS[key];
+  if(!rows.length)return 0;
+  // 限定样本域的指标（如抽赏复购率只看一番赏/盲盒机/吃谷机），分子分母都只用这批行
+  if(m.only==='draw')rows=rows.filter(r=>DRAW_MODULES.has(r.module));
+  if(!rows.length)return 0;
+  if(m.type==='sum')return rows.reduce((s,r)=>s+r[key],0);
+  if(m.type==='calc'){
+    if(key==='netRevenue')return rows.reduce((s,r)=>s+r.revenue,0)-rows.reduce((s,r)=>s+r.refundAmount,0);
+    if(key==='targetRate'){
+      // 目标不是行属性，只随「日期 × 渠道」变化：先按日期+渠道去重再累加，否则会被行数放大
+      const seen=new Set();let tgt=0;
+      for(const r of rows){const k=r.date+'|'+r.channel;if(seen.has(k))continue;seen.add(k);tgt+=dailyTargetOf(r.date,r.channel);}
+      const net=rows.reduce((s,r)=>s+r.revenue-r.refundAmount,0);
+      return tgt?net/tgt:0;
+    }
+    if(key==='totalNetRevenue')return rows.reduce((s,r)=>s+r.revenue-r.refundAmount+r.freightIncome-r.freightRefund,0);
+    // 缺口归因：目标 − 净营业额（正=欠、负=超）；目标同样按 日期|渠道 去重
+    if(key==='gapAttr'){
+      const seen=new Set();let tgt=0;
+      for(const r of rows){const k=r.date+'|'+r.channel;if(seen.has(k))continue;seen.add(k);tgt+=dailyTargetOf(r.date,r.channel);}
+      const net=rows.reduce((s,r)=>s+r.revenue-r.refundAmount,0);
+      return tgt-net;
+    }
+    return 0;
+  }
+  if(m.type==='ratio'){
+    const d=rows.reduce((s,r)=>s+r[m.den],0);
+    return d?rows.reduce((s,r)=>s+r[m.num],0)/d:0;
+  }
+  if(m.type==='stock'){
+    let last='';for(const r of rows)if(r.date>last)last=r.date;
+    return rows.filter(r=>r.date===last).reduce((s,r)=>s+r.inventory,0);
+  }
+  if(m.type==='stockAmt'){
+    let last='';for(const r of rows)if(r.date>last)last=r.date;
+    return rows.filter(r=>r.date===last).reduce((s,r)=>s+r.inventory*r.unitCost,0);
+  }
+  return 0;
+}
+function sampleOf(rows,key){
+  // 比率指标的最小成交量样本：用分母字段合计（无分母则用成交单数）
+  const m=METRICS[key];const den=(m&&m.den)||'paidOrders';
+  return rows.reduce((s,r)=>s+(r[den]||0),0);
+}
+function groupBy(rows,dim,key){
+  // 限定样本域的指标（如抽赏复购率只看一番赏/盲盒机/吃谷机）先过滤，否则按模块分组会带出 0 值商城模块
+  const m=METRICS[key];
+  if(m&&m.only==='draw')rows=rows.filter(r=>DRAW_MODULES.has(r.module));
+  const map={};
+  for(const r of rows)(map[r[dim]]||(map[r[dim]]=[])).push(r);
+  return Object.keys(map).map(k=>({name:k,value:aggregate(map[k],key)})).sort((a,b)=>b.value-a.value);
+}
+function trendByDate(rows,dates,key){
+  const map={};for(const r of rows)(map[r.date]||(map[r.date]=[])).push(r);
+  return dates.map(d=>({x:d,y:aggregate(map[d]||[],key)}));
+}
+function dimTrend(rows,dim,dates,key,names){
+  const map={};for(const r of rows)(map[r[dim]+'|'+r.date]||(map[r[dim]+'|'+r.date]=[])).push(r);
+  return names.map(name=>({name,data:dates.map(d=>({x:d,y:aggregate(map[name+'|'+d]||[],key)}))}));
+}
+function topN(list,n){
+  if(list.length<=n)return list;
+  const head=list.slice(0,n),rest=list.slice(n).reduce((s,d)=>s+d.value,0);
+  return head.concat([{name:'其他',value:rest}]);
+}
+function fmtVal(v,key){
+  const m=METRICS[key]||PAGE_METRICS[key];if(!m)return String(Math.round(v));
+  // 负数统一用「−¥1.2万」而不是「¥-12,000」，缺口类指标靠符号读方向
+  if(isFinite(v)&&v<0)return '−'+fmtVal(-v,key);
+  if(m.format==='percent')return (v*100).toFixed(1)+'%';
+  if(m.format==='decimal')return v.toFixed(2);
+  const num=v>=10000?(v/10000).toFixed(1)+'万':Math.round(v).toLocaleString('zh-CN');
+  return m.format==='money'?'¥'+num:num;
+}
+function fmtDelta(v,key){
+  const m=METRICS[key]||PAGE_METRICS[key];if(!m)return '';
+  const sign=v>=0?'+':'-',a=Math.abs(v);
+  if(m.format==='percent')return sign+(a*100).toFixed(1)+' 个百分点';
+  if(m.format==='decimal')return sign+a.toFixed(2);
+  const num=a>=10000?(a/10000).toFixed(1)+'万':Math.round(a).toLocaleString('zh-CN');
+  return sign+(m.format==='money'?'¥':'')+num;
+}
+function axisFmt(v,key){return fmtVal(v,key);}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function niceCeil(v){
+  if(!isFinite(v)||v<=0)return 1;
+  // 阶梯更细：比率类指标峰值常在 0.5 附近，粗阶梯（1/2/5/10）会被抬到 100%，图会压扁
+  const e=Math.floor(Math.log10(v)),b=Math.pow(10,e),n=v/b;
+  const step=n<=1?1:n<=1.2?1.2:n<=1.5?1.5:n<=2?2:n<=2.5?2.5:n<=3?3:n<=4?4:n<=5?5:n<=6?6:n<=8?8:10;
+  return step*b;
+}
+
+/* ============ 状态 ============ */
+const PAGES=[{key:'revenue',name:'营收'},{key:'user',name:'用户'},{key:'funnel',name:'销售漏斗'},{key:'member',name:'会员'}];
+const STAGE_NAMES={all:'全部',before:'确认收货前',after:'确认收货后'};
+const DEF={start:'2026-11-08',end:'2026-12-07',pStart:'2026-10-09',pEnd:'2026-11-07'};
+const state={
+  start:DEF.start,end:DEF.end,pStart:DEF.pStart,pEnd:DEF.pEnd,
+  channel:new Set(CHANNELS),module:new Set(MODULES),ip:new Set(IPS),category:new Set(CATEGORIES),
+  metric:'netRevenue',kGroup:'amount',view:{channel:'pie',ip:'pie',category:'pie',module:'pie'},
+  barSearch:'',barExpanded:false,quickDays:30,
+  page:'revenue',stage:'all',
+  // 每页当前选中的指标卡（点卡展开该指标走势分析），切页/改筛选后仍保持
+  mtrend:{},userMetric:'支付用户',
+  // 页面级口径说明是否展开（默认收起，用户点开过一次就记住）
+  scopeOpen:false,fnOpen:false
+};
+// 收货阶段拆分：全量虚拟字段；按虚拟确认收货日切营业额/订单/运费，按虚拟退款完成日切退款；库存为期末时点不拆
+function splitStageRows(rows,stage){
+  if(stage==='all')return rows;
+  const flow=['revenue','grossProfit','unitsSold','netUnitsSold','returnUnits','freightIncome','totalOrders','repurchaseOrders','shippingPackages','shippedOrders','commission','marketingCost','otherCost','serviceFee','freightCost','returnFreightCost'];
+  const out=[];
+  for(const r of rows){
+    const paid=r.paidOrders||0,confirmed=Math.min(paid,r.confirmedOrders||0);
+    const keep=stage==='after'?confirmed:Math.max(0,paid-confirmed);
+    if(keep<=0)continue;
+    const share=paid?keep/paid:0;
+    const o={...r};
+    flow.forEach(k=>o[k]=Math.round((r[k]||0)*share));
+    o.paidOrders=keep;
+    o.confirmedOrders=stage==='after'?confirmed:0;
+    o.refundAmount=stage==='after'?r.refundAfterAmount:r.refundBeforeAmount;
+    o.refundOrders=stage==='after'?r.refundAfterOrders:r.refundBeforeOrders;
+    o.freightRefund=stage==='after'?r.freightRefundAfter:r.freightRefundBefore;
+    out.push(o);
+  }
+  return out;
+}
+function filtered(a,b){
+  const rows=RECORDS.filter(r=>r.date>=a&&r.date<=b&&state.channel.has(r.channel)&&state.module.has(r.module)&&state.ip.has(r.ip)&&state.category.has(r.category));
+  return state.page==='revenue'?splitStageRows(rows,state.stage):rows;
+}
+
+/* ============ 多选组件 ============ */
+const MS_CFG={
+  channel:{items:CHANNELS,label:'渠道',set:state.channel},
+  module:{items:MODULES,label:'模块',set:state.module},
+  ip:{items:IPS,label:'IP',set:state.ip},
+  category:{items:CATEGORIES,label:'品类',set:state.category}
+};
+function initMS(){
+  Object.keys(MS_CFG).forEach(key=>{
+    const cfg=MS_CFG[key],root=document.getElementById('ms-'+key),panel=root.querySelector('.ms-panel');
+    panel.innerHTML='<div class="ms-tools"><button data-act="all">全选</button><button data-act="none">清空</button></div>'+
+      cfg.items.map(it=>'<label><input type="checkbox" value="'+esc(it)+'" checked>'+esc(it)+'</label>').join('');
+    root.querySelector('.ms-trigger').addEventListener('click',e=>{
+      e.stopPropagation();
+      document.querySelectorAll('.ms').forEach(m=>{if(m!==root)m.classList.remove('open');});
+      root.classList.toggle('open');
+    });
+    panel.addEventListener('click',e=>e.stopPropagation());
+    panel.querySelectorAll('input').forEach(cb=>cb.addEventListener('change',()=>{
+      if(cb.checked)cfg.set.add(cb.value);else cfg.set.delete(cb.value);
+      updateMSText(key);renderAll();
+    }));
+    panel.querySelectorAll('.ms-tools button').forEach(btn=>btn.addEventListener('click',()=>{
+      const all=btn.dataset.act==='all';
+      panel.querySelectorAll('input').forEach(cb=>{cb.checked=all;if(all)cfg.set.add(cb.value);else cfg.set.delete(cb.value);});
+      updateMSText(key);renderAll();
+    }));
+    updateMSText(key);
+  });
+  document.addEventListener('click',()=>document.querySelectorAll('.ms').forEach(m=>m.classList.remove('open')));
+}
+function updateMSText(key){
+  const cfg=MS_CFG[key],root=document.getElementById('ms-'+key);
+  const n=cfg.set.size,total=cfg.items.length;
+  root.querySelector('.ms-text').textContent=n===total?'全部'+cfg.label:(n===0?'未选择'+cfg.label:(n<=2?Array.from(cfg.set).join('、'):'已选 '+n+' / '+total));
+}
+
+/* ============ KPI（FR-01 分组 / FR-05 口径 / FR-06 方向 / FR-08 差额） ============ */
+function changeInfo(cur,prev,key){
+  const v=aggregate(cur,key),pv=aggregate(prev,key);
+  const ch=pv?(v-pv)/pv:0,delta=v-pv;
+  const dir=METRICS[key].direction;
+  const neutral=(dir==='neutral'||dir==='range'); // 区间/中性指标不判好坏，不上红绿
+  const good=neutral?true:(dir==='reverse'?ch<=0:ch>=0);
+  const cls=neutral?'flat':(good?'up':'down'),arrow=ch>=0?'▲':'▼';
+  return {ch,delta,cls,arrow,neutral};
+}
+const CORE_KEYS=['netRevenue','targetRate','totalNetRevenue','netRefundRate','attachRate','paidOrders','inventory'];
+// 分母为 0 时，比率指标算出来是 0 —— 但那是「没样本」，不是「真的是 0」，两者不能都显示成 0.0%
+function hasSample(rows,key){
+  const m=METRICS[key];if(!m)return true;
+  if(m.type==='ratio'){
+    const rr=m.only==='draw'?rows.filter(r=>DRAW_MODULES.has(r.module)):rows;
+    return rr.reduce((s,r)=>s+(r[m.den]||0),0)>0;
+  }
+  if(key==='targetRate')return rows.length>0 && targetBetween(state.start,state.end,state.channel)>0;
+  if(key==='gapAttr')return rows.length>0 && targetBetween(state.start,state.end,state.channel)>0;
+  return true;
+}
+function emptyMsg(key){
+  const m=METRICS[key]||{};
+  if(m.only==='draw')return '当前筛选下没有抽赏订单：抽赏只在小程序渠道，且需要选中一番赏 / 盲盒机 / 吃谷机';
+  if(key==='targetRate')return '当前区间不在经营计划的目标范围内，无法计算达成率';
+  if(key==='gapAttr')return '当前区间不在经营计划的目标范围内，无法做缺口归因';
+  return '当前筛选条件下无有效样本（分母为 0）';
+}
+function renderKPI(){
+  const cur=filtered(state.start,state.end),prev=filtered(state.pStart,state.pEnd);
+  const dLen=dateRange(state.start,state.end).length,pLen=dateRange(state.pStart,state.pEnd).length;
+  const lenDiff=dLen!==pLen;
+  const mkCard=(key,coreMode)=>{
+    const m=METRICS[key],v=aggregate(cur,key),info=changeInfo(cur,prev,key);
+    const okS=hasSample(cur,key),okP=hasSample(prev,key);
+    // 百分比型指标说「几个百分点」而不是「%」：95%→88.6% 是 −6.4 个百分点，相对只跌 6.8%，
+    // 两个数不是一回事，所以主数值用「个百分点」、次数值明确标「相对」
+    const isPct=m.format==='percent';
+    const pp=Math.abs(info.delta*100);
+    const mainChg=isPct?((pp<0.1?pp.toFixed(2):pp.toFixed(1))+' 个百分点'):(Math.abs(info.ch*100).toFixed(1)+'%');
+    const subChg=isPct?('相对 '+(info.ch>=0?'+':'')+(info.ch*100).toFixed(1)+'%'):fmtDelta(info.delta,key);
+    const star=coreMode?'<span class="star" title="老板关注核心卡">★</span>':'';
+    const demo=m.demo?'<span class="demo" title="模拟口径，不作决策依据">模拟</span>':'';
+    const warn=(m.note&&m.note.indexOf('⚠')===0)?'<span class="demo" title="口径缺口，详见 ? 说明">口径缺口</span>':'';
+    const cmp=lenDiff?'<span class="lbl" title="环比期天数不同，累计值不可直接对比">⚠天数不同</span>':'';
+    // 缺口归因有正负（欠/超），算百分比环比会失真（−6,000 → +25,000 会算出 −494%）：
+    // 改成说「缺口扩大 / 收窄多少金额」，正负号反转时说「由超额转缺口」，方向判断也跟着变
+    let clsX=info.cls,arrowX=info.arrow,mainX=mainChg,subX=subChg,gapFoot=null;
+    if(key==='gapAttr'&&okP){
+      const pv=aggregate(prev,key),dlt=v-pv,flip=(v>=0)!==(pv>=0);
+      clsX=dlt>0?'down':'up';arrowX=dlt>0?'▲':'▼';
+      mainX=flip?'由'+(pv>=0?'缺口':'超额')+'转'+(v>=0?'缺口':'超额'):((dlt>0?'扩大':'收窄')+' '+fmtVal(Math.abs(dlt),'netRevenue'));
+      const tip='上期 '+(pv>=0?'缺口 ':'超额 ')+fmtVal(Math.abs(pv),'netRevenue')+'；本期 '+(v>=0?'缺口 ':'超额 ')+fmtVal(Math.abs(v),'netRevenue');
+      gapFoot='<span class="chg '+clsX+'" title="'+esc(tip)+'">'+arrowX+' '+mainX+'</span>';
+    }
+    // 净营业额卡直接把「目标达成」挂在脚注上，不用切 TAB 也能看到进度；无目标区间不显示假 0%
+    const tgtTag=(key==='netRevenue'&&hasSample(cur,'targetRate'))
+      ?'<span class="lbl" title="净营业额 ÷ 本期目标（目标来自经营计划系统，按渠道下发）">目标 '+(aggregate(cur,'targetRate')*100).toFixed(1)+'%</span>'
+      :'';
+    // 结构性恒为 0 的指标（如小程序不收平台服务费）：说清原因，别拿「环比持平 0.0%」糊过去
+    const zeroTag=(m.zeroMsg&&!v&&!aggregate(prev,key))
+      ?'<span class="lbl" style="color:var(--txt3)" title="'+esc(m.zeroMsg)+'">'+esc(m.zeroMsg)+'</span>':'';
+    return '<div class="kpi '+(key===state.metric?'active':'')+(m.demo?' demo-card':'')+(coreMode?' core-kpi':'')+'" data-metric="'+key+'">'+
+      '<div class="kpi-label"><i></i>'+star+m.name+demo+warn+'<span class="q" data-def="'+key+'">?</span></div>'+
+      '<div class="kpi-value">'+(okS?fmtVal(v,key):'—')+'</div>'+
+      '<div class="kpi-foot">'+(!okS
+        ? '<span class="lbl" style="color:var(--gold)" title="'+esc(emptyMsg(key))+'">无有效样本 · 看不了环比</span>'
+        : (gapFoot || zeroTag || ('环比 <span class="chg '+clsX+'">'+arrowX+' '+mainX+'</span><span class="delta">'+subX+'</span>'+(okP?'':'<span class="lbl">环比期无样本</span>')))) +
+      cmp+tgtTag+'</div></div>';
+  };
+  // 老板核心卡：6 张常驻置顶，不随 TAB 切换
+  const coreCards=CORE_KEYS.map(k=>mkCard(k,true)).join('');
+  // TAB 条：明细指标（排除已置顶的核心卡，避免重复）
+  const tabs=METRIC_GROUPS.map(g=>{
+    const n=METRIC_KEYS.filter(k=>METRICS[k].group===g.key&&!CORE_KEYS.includes(k)).length;
+    return '<button class="ktab '+(g.key===state.kGroup?'on':'')+'" data-group="'+g.key+'">'+g.name+'<span class="cnt">'+n+'</span></button>';
+  }).join('');
+  const keys=METRIC_KEYS.filter(k=>METRICS[k].group===state.kGroup&&!CORE_KEYS.includes(k));
+  const cards=keys.map(k=>mkCard(k,false)).join('');
+  document.getElementById('kpiGroups').innerHTML=
+    '<div class="core-band"><div class="core-band-t">老板速览 <span>7 张核心卡 · 一屏看完（全量虚拟数据 · 连带率已扣虚拟退货件数）</span></div><div class="kpi-grid g7">'+coreCards+'</div></div>'+
+    '<div class="detail-band"><div class="detail-band-t">运营明细 <span>按经营场景分组，点卡片切换下方图表；核心卡也可点</span></div>'+
+    '<div class="ktabs">'+tabs+'</div><div class="kpi-grid'+(state.kGroup==='amount'?' g7':'')+'">'+cards+'</div></div>';
+  document.querySelectorAll('.ktab').forEach(btn=>btn.addEventListener('click',()=>{
+    const g=btn.dataset.group;
+    if(g===state.kGroup)return;
+    state.kGroup=g;
+    // 当前选中的若是置顶核心卡则保持不变；否则切到该组首个明细指标
+    if(!CORE_KEYS.includes(state.metric)){
+      const groupKeys=METRIC_KEYS.filter(k=>METRICS[k].group===g&&!CORE_KEYS.includes(k));
+      if(groupKeys.length&&!groupKeys.includes(state.metric))state.metric=groupKeys[0];
+    }
+    document.getElementById('t-trend').textContent=METRICS[state.metric].name+'整体趋势';
+    renderAll();
+  }));
+  document.querySelectorAll('.kpi').forEach(el=>el.addEventListener('click',()=>{
+    state.metric=el.dataset.metric;
+    document.querySelectorAll('.kpi').forEach(k=>k.classList.toggle('active',k===el));
+    document.getElementById('t-trend').textContent=METRICS[state.metric].name+'整体趋势';
+    renderCharts();
+  }));
+}
+let DEF_KEY=null;
+function defVisible(){return document.getElementById('defcard').style.display==='block';}
+function closeDef(){
+  const card=document.getElementById('defcard');
+  card.style.display='none';DEF_KEY=null;
+  document.querySelectorAll('.q.on').forEach(q=>q.classList.remove('on'));
+}
+// 点击 ? 展开，再点同一张收起（原来只有 hover，鼠标一移开就看不了）
+function toggleDef(q){
+  if(DEF_KEY===q.dataset.def&&defVisible()){closeDef();return;}
+  showDef(q,q.dataset.def);
+}
+function showDef(anchor,key){
+  const m=METRICS[key]||PAGE_DEFS[key],card=document.getElementById('defcard');
+  if(!m)return;
+  const dir=m.direction||'positive';
+  const meaning=dir==='reverse'?'越低越好，上涨显示绿色':(dir==='neutral'?'中性指标，涨跌不判好坏（灰显）':(dir==='range'?'区间指标，过低 / 过高均有风险（灰显）':'越高越好，上涨显示红色'));
+  const noteRow=m.note?'<div class="dc-r" style="margin-top:4px"><span class="dc-k" style="color:var(--gold)">注意</span><span class="dc-v" style="color:var(--gold)">'+esc(m.note)+'</span></div>':'';
+  card.innerHTML='<div class="dc-t">'+esc(m.name)+' · 指标口径'+(m.core?' <span style="color:#e8930c">★核心</span>':'')+'</div>'+
+    '<div class="dc-r"><span class="dc-k">计算公式</span><span class="dc-v">'+esc(m.formula||'')+'</span></div>'+
+    '<div class="dc-r"><span class="dc-k">统计周期</span><span class="dc-v">'+esc(m.cycle||'')+'</span></div>'+
+    '<div class="dc-r"><span class="dc-k">数据来源</span><span class="dc-v">'+esc(m.source||'')+'</span></div>'+
+    '<div class="dc-r"><span class="dc-k">涨跌含义</span><span class="dc-v">'+meaning+'</span></div>'+
+    '<div class="dc-r"><span class="dc-k">归期口径</span><span class="dc-v">'+(METRICS[key]?'下单日切片；期末类指标取期末快照':((m.cycle||'')+'；全量虚拟演示数据'))+'</span></div>'+
+    '<div class="dc-r"><span class="dc-k">百分数读法</span><span class="dc-v">「个百分点」= 两个百分比之间的绝对差（95%→88.6% 是降 6.4 个百分点）；「相对」= 相对上期的变化率。两个数永远不会相等，不要把「个百分点」当成「%」</span></div>'+
+    '<div class="dc-r"><span class="dc-k">口径版本</span><span class="dc-v">'+VER+' / 更新 '+DEF_DATE+'</span></div>'+noteRow+
+    '<button class="dc-x" id="dcClose" title="收起" type="button">✕</button>'+
+    '<div class="dc-hint">点 × 或点空白处收起；再点一次 ? 也能收起</div>';
+  // 先 display 出来量尺寸，再按 ? 的位置定位；右侧 / 下方放不下就翻转到左 / 上
+  card.style.display='block';
+  card.style.visibility='hidden';
+  card.style.left='0px';card.style.top='0px';
+  const r=anchor.getBoundingClientRect();
+  const cw=card.offsetWidth, ch=card.offsetHeight;
+  let left=r.left-10;
+  let top=r.bottom+8;
+  if(top+ch>window.innerHeight-8)top=r.top-ch-8;      // 下方放不下 → 翻到上方
+  // 最后再夹一次边界：卡片宽 340、最高一屏，无论 ? 在页面哪个位置都不能出屏
+  left=Math.min(Math.max(8,left),Math.max(8,window.innerWidth-cw-8));
+  top =Math.min(Math.max(8,top ),Math.max(8,window.innerHeight-ch-8));
+  card.style.left=left+'px';card.style.top=top+'px';
+  card.style.visibility='';
+  DEF_KEY=key;
+  document.querySelectorAll('.q.on').forEach(q=>q.classList.remove('on'));
+  anchor.classList.add('on');
+  const x=document.getElementById('dcClose');
+  if(x)x.addEventListener('click',ev=>{ev.stopPropagation();closeDef();});
+}
+// 口径卡交互（全局委托，一处生效于所有 ? ）：点击展开 / 再点收起 / 点空白或 Esc 关闭
+document.addEventListener('click',e=>{
+  const q=e.target.closest?e.target.closest('.q[data-def]'):null;
+  if(!q)return;
+  e.preventDefault();e.stopPropagation();   // capture 阶段拦下，避免顺带切换指标卡
+  toggleDef(q);
+},true);
+document.addEventListener('click',e=>{
+  if(!defVisible())return;
+  const card=document.getElementById('defcard');
+  if(card.contains(e.target))return;
+  if(e.target.closest&&e.target.closest('.q[data-def]'))return;
+  closeDef();
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&defVisible())closeDef();});
+// 页面滚动时 ? 会移走，浮层跟着跑位很别扭：直接收起（卡片内部滚动不会冒泡到这里，不影响读长文）
+window.addEventListener('scroll',()=>{if(defVisible())closeDef();},{passive:true});
+
+// 页面级口径说明的折叠块：默认收起，只显示一行标题
+function snBox(id,label,body,open,extraCls){
+  return '<div class="'+(extraCls||'')+'">'+
+    '<button class="sn-tog" type="button" data-tog="'+id+'">'+label+'<span class="sn-ar">'+(open?'收起 ▴':'展开 ▾')+'</span></button>'+
+    '<div class="sn-body" id="'+id+'"'+(open?'':' hidden')+'>'+body+'</div></div>';
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest?e.target.closest('.sn-tog'):null;
+  if(!b)return;
+  const body=document.getElementById(b.dataset.tog);
+  if(!body)return;
+  const open=body.hidden;
+  body.hidden=!open;
+  const ar=b.querySelector('.sn-ar');
+  if(ar)ar.textContent=open?'收起 ▴':'展开 ▾';
+  if(b.dataset.tog==='snBody')state.scopeOpen=open;
+  if(b.dataset.tog==='fnNote')state.fnOpen=open;
+});
+
+
+/* ============ 折线图（FR-04 按日序对齐） ============ */
+function drawLine(elId,series,key,dayIndexMode,xLabels,refVal,opts){
+  const el=document.getElementById(elId);
+  if(!series.length||!series[0].data.length){el.innerHTML='<div class="empty">暂无数据</div>';return;}
+  const W=900,H=262,ML=84,MR=22,MT=16,MB=40,iw=W-ML-MR,ih=H-MT-MB;
+  const n=series[0].data.length;
+  let maxV=0;series.forEach(s=>s.data.forEach(d=>maxV=Math.max(maxV,d.y)));
+  maxV=niceCeil(maxV);
+  // 围绕参考线波动的小区间指标（如达成率 95%~105%）：给一个非零下限，否则曲线会被压成顶部一条线
+  const yMin=(opts&&opts.yMin)||0;
+  if(opts&&opts.hi&&opts.hi>yMin)maxV=opts.hi;
+  const X=i=>ML+(n<=1?iw/2:i/(n-1)*iw);
+  const Y=v=>MT+ih-((v-yMin)/((maxV-yMin)||1))*ih;
+  // 纵轴单位必须全轴统一：不能出现上面「¥4.0万」、下面「−¥5,000」混着来
+  const mf=(METRICS[key]||PAGE_METRICS[key]||{}).format;
+  const axisMoney=Math.max(Math.abs(yMin),Math.abs(maxV))>=10000;
+  const AX=v=>{
+    if(mf!=='money'&&mf!=='money2')return axisFmt(v,key);
+    const sgn=v<0?'−':'';
+    return axisMoney?(sgn+'¥'+(Math.abs(v)/10000).toFixed(1)+'万'):(sgn+'¥'+Math.round(Math.abs(v)).toLocaleString('zh-CN'));
+  };
+  let s='<svg viewBox="0 0 '+W+' '+H+'" class="chart-svg">';
+  for(let i=0;i<=4;i++){
+    const y=MT+ih*i/4,v=yMin+(maxV-yMin)*(4-i)/4;
+    s+='<line x1="'+ML+'" y1="'+y+'" x2="'+(W-MR)+'" y2="'+y+'" stroke="rgba(30,45,80,.1)" stroke-dasharray="4 4"/>';
+    s+='<text x="'+(ML-9)+'" y="'+(y+4.5)+'" text-anchor="end" fill="#6f7d99" font-size="14">'+AX(v)+'</text>';
+  }
+  const step=Math.max(1,Math.ceil(n/7));
+  const xLabel=i=>xLabels?xLabels[i]:(dayIndexMode?('第'+(i+1)+'天'):series[0].data[i].x.slice(5));
+  for(let i=0;i<n;i+=step)s+='<text x="'+X(i)+'" y="'+(H-11)+'" text-anchor="middle" fill="#6f7d99" font-size="13">'+xLabel(i)+'</text>';
+  series.forEach(se=>{
+    if(!se.dash&&se.data.length>1)s+='<polygon points="'+ML+','+(MT+ih)+' '+se.data.map((d,i)=>X(i)+','+Y(d.y)).join(' ')+' '+X(n-1)+','+(MT+ih)+'" fill="'+se.color+'" opacity=".07"/>';
+    s+='<polyline points="'+se.data.map((d,i)=>X(i)+','+Y(d.y)).join(' ')+'" fill="none" stroke="'+se.color+'" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"'+(se.dash?' stroke-dasharray="6 5"':'')+'/>';
+  });
+  for(let i=0;i<n;i++)s+='<rect class="hz" data-i="'+i+'" x="'+(X(i)-(n>1?iw/(n-1)/2:20))+'" y="'+MT+'" width="'+(n>1?iw/(n-1):40)+'" height="'+ih+'" fill="transparent"/>';
+  // 参考线（达成率的目标线 100% 之类）：只标数值，不参与缩放
+  if(refVal!==undefined&&refVal!==null&&isFinite(refVal)){
+    const ry=Y(refVal);
+    if(ry>=MT-1&&ry<=MT+ih+1){
+      s+='<line x1="'+ML+'" y1="'+ry+'" x2="'+(W-MR)+'" y2="'+ry+'" stroke="#e8930c" stroke-width="1.3" stroke-dasharray="3 4" opacity=".8"/>';
+      s+='<text x="'+(W-MR)+'" y="'+(ry-5)+'" text-anchor="end" fill="#b8730a" font-size="11">'+AX(refVal)+'</text>';
+    }
+  }
+  s+='</svg><div class="tt"></div>';
+  // 多系列折线图自动生成图例（HTML 渲染，字号不受 SVG 缩放影响）
+  const lg=series.length>1?'<div class="legend legend-line">'+series.map(se=>'<span><i style="background:'+se.color+'"></i>'+esc(se.name)+'</span>').join('')+'</div>':'';
+  el.innerHTML=lg+s;
+  el.querySelectorAll('.hz').forEach(z=>{
+    z.addEventListener('mousemove',e=>{
+      const i=+z.dataset.i;
+      let h='<div class="tt-date">'+(dayIndexMode?'第 '+(i+1)+' 天（'+series[0].data[i].x+'）':series[0].data[i].x)+'</div>';
+      series.forEach(se=>{h+='<div><span style="color:'+se.color+'">●</span> '+se.name+' <b style="float:right;margin-left:12px">'+fmtVal(se.data[Math.min(i,se.data.length-1)]?.y||0,key)+'</b></div>';});
+      const tt=el.querySelector('.tt');tt.innerHTML=h;tt.style.opacity=1;
+      const r=el.getBoundingClientRect();
+      tt.style.left=Math.max(6,Math.min(r.width-170,e.clientX-r.left+14))+'px';
+      tt.style.top=Math.max(6,e.clientY-r.top-70)+'px';
+    });
+    z.addEventListener('mouseleave',()=>el.querySelector('.tt').style.opacity=0);
+  });
+}
+
+/* ============ 环形饼图（FR-02 比率指标禁用） ============ */
+function donutArc(cx,cy,R,r,a0,a1){
+  const big=(a1-a0)>Math.PI?1:0;
+  const x0=cx+R*Math.cos(a0),y0=cy+R*Math.sin(a0),x1=cx+R*Math.cos(a1),y1=cy+R*Math.sin(a1);
+  const x2=cx+r*Math.cos(a1),y2=cy+r*Math.sin(a1),x3=cx+r*Math.cos(a0),y3=cy+r*Math.sin(a0);
+  return 'M'+x0+','+y0+' A'+R+','+R+' 0 '+big+' 1 '+x1+','+y1+' L'+x2+','+y2+' A'+r+','+r+' 0 '+big+' 0 '+x3+','+y3+' Z';
+}
+function drawPie(elId,list,key,prevList,cmap){
+  const el=document.getElementById(elId);
+  // cmap：按名称固定配色（渠道三种颜色在表格 / 折线 / 饼图之间必须一致，否则读图会串）
+  const CC=(d,i)=>(cmap&&cmap[d.name])||PIE_COLORS[i%PIE_COLORS.length];
+  const total=list.reduce((s,d)=>s+d.value,0);
+  if(!total){el.innerHTML='<div class="empty">暂无数据</div>';return;}
+  const pTotal=(prevList||[]).reduce((s,d)=>s+d.value,0);
+  const hasPrev=pTotal>0;
+  const W=300,H=260,cx=150,cy=130,R=100,r=hasPrev?68:62;
+  let a0=-Math.PI/2,s='<svg viewBox="0 0 '+W+' '+H+'" class="chart-svg pie-svg">';
+  // 内环 = 环比期：同色低透明度，和本期外环形成同心双环对比
+  if(hasPrev){
+    let a1=-Math.PI/2;
+    (prevList||[]).forEach((d,i)=>{
+      let sweep=d.value/pTotal*Math.PI*2;
+      if((prevList||[]).length===1)sweep=Math.PI*2-0.001;
+      const a2=a1+sweep;
+      s+='<path d="'+donutArc(cx,cy,r-3,r-27,a1,a2)+'" fill="'+CC(d,i)+'" opacity=".42"><title>环比期 '+esc(d.name)+': '+fmtVal(d.value,key)+' ('+(d.value/pTotal*100).toFixed(1)+'%)</title></path>';
+      a1=a2;
+    });
+    a0=-Math.PI/2;
+  }
+  list.forEach((d,i)=>{
+    let sweep=d.value/total*Math.PI*2;
+    if(list.length===1)sweep=Math.PI*2-0.001;
+    const a1=a0+sweep;
+    s+='<path d="'+donutArc(cx,cy,R,r,a0,a1)+'" fill="'+CC(d,i)+'" opacity=".92"><title>'+esc(d.name)+': '+fmtVal(d.value,key)+' ('+(d.value/total*100).toFixed(1)+'%)</title></path>';
+    a0=a1;
+  });
+  s+='<text x="'+cx+'" y="'+(hasPrev?cy-1:cy-2)+'" text-anchor="middle" fill="#1e2a44" font-size="15" font-weight="700">'+esc(fmtVal(total,key))+'</text>';
+  s+='<text x="'+cx+'" y="'+(hasPrev?cy+14:cy+16)+'" text-anchor="middle" fill="#8692ab" font-size="10">'+(hasPrev?'本期 · 内环环比':'合计')+'</text>';
+  if(hasPrev){
+    const ch=total-pTotal;
+    s+='<text x="'+cx+'" y="'+(cy+27)+'" text-anchor="middle" fill="'+(ch>=0?'#dc2626':'#059669')+'" font-size="11" font-weight="600">'+(ch>=0?'+':'−')+esc(fmtVal(Math.abs(ch),key))+'</text>';
+  }
+  s+='</svg>';
+  // 图例用 HTML 渲染：环内对比 + 每项本期/环比占比条，不用文字注释代替图形
+  const lg='<div class="pie-legend">'+
+    (hasPrev?'<div class="bar-cmp-key" style="justify-content:flex-start"><span><i class="k-now"></i>本期外环</span><span><i class="k-prev"></i>环比内环</span></div>':'')+
+    list.map((d,i)=>{
+      const pv=(prevList||[]).find(x=>x.name===d.name)?.value||0;
+      const pa=d.value/total*100,pb=pTotal?(pv/pTotal*100):0,diff=pa-pb;
+      return '<div class="pl-row"><i style="background:'+CC(d,i)+'"></i>'+
+        '<span class="pl-name" title="'+esc(d.name)+'">'+esc(d.name)+'</span>'+
+        '<span class="pl-val">'+esc(fmtVal(d.value,key))+'</span>'+
+        '<span class="pl-pct">'+pa.toFixed(1)+'%'+(hasPrev?' <b style="color:'+(diff>=0?'#dc2626':'#059669')+'">'+(diff>=0?'+':'')+diff.toFixed(1)+' 个百分点</b>':'')+'</span></div>';
+    }).join('')+'</div>';
+  el.innerHTML='<div class="pie-wrap">'+s+lg+'</div>';
+}
+
+/* ============ 横条对比图（FR-02 比率指标专用） ============ */
+function drawCompareBar(elId,list,key,prevList){
+  const el=document.getElementById(elId);
+  if(!list.length){el.innerHTML='<div class="empty">暂无数据</div>';return;}
+  const hasPrev=!!(prevList&&prevList.length);
+  const all=list.concat(hasPrev?prevList:[]);
+  const max=Math.max(...all.map(d=>d.value),1e-9),min=Math.min(...all.map(d=>d.value),0);
+  const span=(max-min)||1;
+  const wp=v=>((v-min)/span*100).toFixed(1);
+  el.innerHTML=(hasPrev?'<div class="bar-cmp-key"><span><i class="k-now"></i>本期</span><span><i class="k-prev"></i>环比期</span></div>':'')+
+    list.map((d,i)=>{
+      const pv=hasPrev?(prevList.find(x=>x.name===d.name)?.value||0):0;
+      return '<div class="bar-row"><div class="bar-rank">'+(i+1<10?'0':'')+(i+1)+'</div>'+
+        '<div class="bar-name" title="'+esc(d.name)+'">'+esc(d.name)+'</div>'+
+        '<div class="bar-track">'+
+          '<div class="bar-fill" style="width:'+wp(d.value)+'%;background:linear-gradient(90deg,'+BAR_COLORS[i%BAR_COLORS.length]+','+BAR_COLORS[(i+3)%BAR_COLORS.length]+')"></div>'+
+          (hasPrev?'<div class="bar-prev" style="width:'+wp(pv)+'%"></div>':'')+
+        '</div>'+
+        '<div class="bar-val" style="color:'+BAR_COLORS[i%BAR_COLORS.length]+'">'+fmtVal(d.value,key)+(hasPrev?'<span class="bar-delta"> '+(d.value>=pv?'+':'−')+fmtVal(Math.abs(d.value-pv),key)+'</span>':'')+'</div></div>';
+    }).join('');
+}
+
+/* ============ 商品排行（FR-03 按指标适配 / FR-07 搜索+展开） ============ */
+function buildProductListAll(rows,key){
+  const m=METRICS[key];
+  if(m.rate&&key==='avgOrderValue')return priceBandList(rows);
+  if(m.rate){
+    // 比率类商品榜：加最小成交量门槛，避免低样本 100% 霸榜
+    const map={};
+    for(const r of rows)(map[r.product]||(map[r.product]=[])).push(r);
+    const list=Object.keys(map)
+      .filter(p=>sampleOf(map[p],key)>=MIN_SAMPLE)
+      .map(p=>({name:p,value:aggregate(map[p],key)}))
+      .sort((a,b)=>b.value-a.value);
+    const sub={
+      netRefundRate:'该商品退款金额 ÷ 营业额（≥'+MIN_SAMPLE+' 单）',
+      attachRate:'该商品净售出件数 ÷ 支付订单数（≥'+MIN_SAMPLE+' 单，已扣虚拟退货）',
+      repurchaseRate:'该商品复购订单 ÷ 支付订单数（≥'+MIN_SAMPLE+' 单）',
+      drawRepurchaseRate:'该商品中抽赏类的复购订单 ÷ 抽赏类支付订单（≥'+MIN_SAMPLE+' 单）'
+    }[key]||'比率指标，≥'+MIN_SAMPLE+' 单样本';
+    return list.map(d=>({name:d.name,value:d.value,sub}));
+  }
+  // 运费类：商城运费拆到商品；抽赏类运费按订单单独计，在商品榜里合成单独一行
+  if(FREIGHT_METRICS.has(key)){
+    const mall=rows.filter(r=>!DRAW_MODULES.has(r.module));
+    const draw=rows.filter(r=>DRAW_MODULES.has(r.module));
+    const list=groupBy(mall,'product',key).map(d=>({...d,sub:'商城：运费已拆分到该商品'}));
+    if(draw.length){
+      const dv=key==='totalNetRevenue'
+        ? draw.reduce((s,r)=>s+r.freightIncome-r.freightRefund,0)
+        : draw.reduce((s,r)=>s+r[key],0);
+      list.push({name:'运费项目（抽赏类单独计）',value:dv,sub:'一番赏/盲盒机/吃谷机：运费按订单单独计算，不拆分到具体商品'});
+    }
+    return list.sort((a,b)=>b.value-a.value);
+  }
+  if(ORDER_METRICS.has(key))return groupBy(rows,'product',key).map(d=>({...d,sub:'该商品关联的订单口径统计'}));
+  return groupBy(rows,'product',key); // BAND 及默认：全量，由渲染层决定截断
+}
+function buildProductList(rows,key){return buildProductListAll(rows,key).slice(0,10);}
+function priceBandList(rows){
+  const bands=[
+    {name:'50 元以下',min:0,max:50},
+    {name:'50 - 100 元',min:50,max:100},
+    {name:'100 - 150 元',min:100,max:150},
+    {name:'150 - 200 元',min:150,max:200},
+    {name:'200 元以上',min:200,max:Infinity}
+  ];
+  const map={};
+  for(const r of rows){
+    const price=r.unitsSold?r.revenue/r.unitsSold:0;
+    const b=bands.find(b=>price>=b.min&&price<b.max)||bands[bands.length-1];
+    (map[b.name]||(map[b.name]={rev:0,paid:0,units:0,items:0})).rev+=r.revenue;
+    map[b.name].paid+=r.paidOrders;map[b.name].units+=r.unitsSold;map[b.name].items++;
+  }
+  return bands.map(b=>{
+    const x=map[b.name];
+    if(!x||!x.paid)return {name:b.name,value:0,sub:'无成交'};
+    const name=b.name+'（均价 ¥'+Math.round(x.rev/x.units)+'，'+x.items+' 条商品记录）';
+    return {name,value:x.rev/x.paid,sub:'该价格带营业额 ÷ 成交单数'};
+  }).sort((a,b)=>b.value-a.value);
+}
+function drawBars(elId,list,key,meta,prevList){
+  const el=document.getElementById(elId);
+  if(!list.length){el.innerHTML='<div class="empty">当前筛选条件下暂无数据<button id="emptyClear">一键清空筛选</button></div>';document.getElementById('emptyClear')?.addEventListener('click',resetFilters);return;}
+  const hasPrev=!!(prevList&&prevList.length);
+  // 比率图（0~1 的小数）不能用 1 作下限，否则柱子会被压成 1% 宽的一条线；计数/金额图仍以 1 兜底
+  const mf=(METRICS[key]||PAGE_METRICS[key]||{}).format;
+  const floor=(mf==='percent'||mf==='decimal')?1e-6:1;
+  const max=Math.max(...list.map(d=>d.value),...(hasPrev?prevList.map(d=>d.value):[]),floor);
+  el.innerHTML=(hasPrev?'<div class="bar-cmp-key"><span><i class="k-now"></i>本期</span><span><i class="k-prev"></i>环比期</span></div>':'')+
+    list.map((d,i)=>{
+      const pv=hasPrev?(prevList.find(x=>x.name===d.name)?.value||0):0;
+      return '<div class="bar-row"><div class="bar-rank">'+(i+1<10?'0':'')+(i+1)+'</div>'+
+        '<div class="bar-name" title="'+esc(d.name)+(d.sub?'｜'+esc(d.sub):'')+'">'+esc(d.name)+(d.note?'<span class="bar-note">'+esc(d.note)+'</span>':'')+'</div>'+
+        '<div class="bar-track">'+
+          '<div class="bar-fill" style="width:'+(d.value/max*100).toFixed(1)+'%;background:linear-gradient(90deg,'+BAR_COLORS[i%BAR_COLORS.length]+','+BAR_COLORS[(i+3)%BAR_COLORS.length]+')"></div>'+
+          (hasPrev?'<div class="bar-prev" style="width:'+(pv/max*100).toFixed(1)+'%"></div>':'')+
+        '</div>'+
+        '<div class="bar-val" style="color:'+BAR_COLORS[i%BAR_COLORS.length]+'">'+fmtVal(d.value,key)+(hasPrev?'<span class="bar-delta"> '+(d.value>=pv?'+':'−')+fmtVal(Math.abs(d.value-pv),key)+'</span>':'')+'</div></div>';
+    }).join('');
+}
+
+/* ============ 下单时段分布（营收页宽卡） ============ */
+function hourTotals(rows){
+  const out=HOUR_BANDS.map(()=>0);
+  for(const r of rows){
+    const h=r.hour??0,i=HOUR_BANDS.findIndex(b=>h>=b.from&&h<=b.to);
+    if(i>=0)out[i]+=r.paidOrders||0;
+  }
+  return out;
+}
+function drawOrderHours(cur,prev){
+  const a=hourTotals(cur),b=hourTotals(prev);
+  const ta=a.reduce((s,x)=>s+x,0),tb=b.reduce((s,x)=>s+x,0);
+  const list=HOUR_BANDS.map((band,i)=>({name:band.name,value:a[i],i})).sort((x,y)=>y.value-x.value);
+  drawBars('chart-order-hour',
+    list.map(d=>({name:d.name,value:d.value,note:'订单占比 '+(ta?d.value/ta*100:0).toFixed(1)+'%'})),
+    'count',false);
+}
+
+/* ============ 退单时间分析（营收页宽卡，按所选退款指标切换口径） ============ */
+const REFUND_METRICS=new Set(['refundOrders','refundAmount','netRefundRate']);
+// 下单时段分布 = 「订单什么时候被下单」，只在支付订单数下有意义
+const HOUR_METRICS=new Set(['paidOrders']);
+// 三种退款口径共用一张卡：退款单数→按单数分布；退款金额→按金额分布；净退款率→各时间段退款率
+const REFUND_DELAY_VIEW={
+  refundOrders:{title:'退单时间分布',sub:'按退款单数 · 支付后退单延迟 · 看退单集中在哪个时间段',fmt:'count'},
+  refundAmount:{title:'退款金额分布',sub:'按退款金额 · 支付后退单延迟 · 看钱主要退在哪个时间段',fmt:'money2'},
+  netRefundRate:{title:'各时间段退款率',sub:'各时段退款金额 ÷ 营业额 · 四档合计 = 净退款率',fmt:'rate'}
+};
+function drawRefundDelay(rows,key){
+  const view=REFUND_DELAY_VIEW[key]||REFUND_DELAY_VIEW.refundOrders;
+  const amt=REFUND_DELAY_BANDS.map(()=>0),cnt=REFUND_DELAY_BANDS.map(()=>0);
+  for(const r of rows){
+    const i=r.refundDelayBand;if(i==null||i<0)continue;
+    amt[i]+=r.refundAmount||0;cnt[i]+=r.refundOrders||0;
+  }
+  const ta=amt.reduce((s,x)=>s+x,0),tc=cnt.reduce((s,x)=>s+x,0);
+  const rev=rows.reduce((s,r)=>s+r.revenue,0);
+  let bars;
+  if(key==='refundAmount'){
+    bars=REFUND_DELAY_BANDS.map((b,i)=>({name:b.name,value:amt[i],note:'占退款金额 '+(ta?amt[i]/ta*100:0).toFixed(1)+'%'}));
+  }else if(key==='netRefundRate'){
+    // 每档都用同一个营业额作分母，四档相加正好还原净退款率（可加总分解，不是可跨维度比较的率）
+    bars=REFUND_DELAY_BANDS.map((b,i)=>({name:b.name,value:rev?amt[i]/rev:0,note:'净退款率贡献 '+(rev?amt[i]/rev*100:0).toFixed(2)+' 个百分点'}));
+  }else{
+    bars=REFUND_DELAY_BANDS.map((b,i)=>({name:b.name,value:cnt[i],note:'占退单 '+(tc?cnt[i]/tc*100:0).toFixed(1)+'%'}));
+  }
+  const tEl=document.getElementById('t-refund-delay'),sEl=document.getElementById('s-refund-delay');
+  if(tEl)tEl.textContent=view.title;
+  if(sEl)sEl.textContent=view.sub;
+  drawBars('chart-refund-delay',bars,view.fmt,false);
+}
+
+/* ============ 退款原因分类（三种退款口径共用一个宽卡，主图换口径） ============ */
+const RR_GOODS = new Set(['商品质量问题','物流破损','发错货 / 漏发']); // 商品与履约问题：可控成本
+function RR_CELL(k,v,s2){return '<div class="stat-cell"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="s">'+s2+'</div></div>';}
+function drawRefundReason(rows,key){
+  const cnt={},amt={};
+  for(const r of rows){
+    if(r.reasonCnt)for(const k in r.reasonCnt)cnt[k]=(cnt[k]||0)+r.reasonCnt[k];
+    if(r.reasonAmt)for(const k in r.reasonAmt)amt[k]=(amt[k]||0)+r.reasonAmt[k];
+  }
+  const names=Object.keys(cnt).sort((a,b)=>(amt[b]||0)-(amt[a]||0)||cnt[b]-cnt[a]);
+  const tCnt=names.reduce((t,k)=>t+cnt[k],0);
+  const tAmt=names.reduce((t,k)=>t+(amt[k]||0),0);
+  const rev=rows.reduce((t,r)=>t+r.revenue,0);
+  const payN=rows.reduce((t,r)=>t+r.paidOrders,0);
+  const mainEl=document.getElementById('chart-reason-main'),sideEl=document.getElementById('chart-reason-side');
+  const cellEl=document.getElementById('refund-reason-cells');
+  if(!tCnt){
+    mainEl.innerHTML='<div class="empty">本期没有退款单</div>';sideEl.innerHTML='';cellEl.innerHTML='';
+    document.getElementById('s-refund-reason').textContent='';
+    return;
+  }
+  const TI={
+    refundOrders:{t:'退款原因分类 · 按退单数',m:'各原因退款单数',s:'各原因平均每单退款额'},
+    refundAmount:{t:'退款原因分类 · 按退款金额',m:'各原因退款金额',s:'各原因平均每单退款额'},
+    netRefundRate:{t:'退款原因分类 · 对净退款率的贡献',m:'各原因贡献的净退款率（单位：个百分点，加总 = 净退款率）',s:'各原因平均每单退款额'}
+  }[key]||{t:'退款原因分类',m:'各原因分布',s:'各原因平均每单退款额'};
+  document.getElementById('t-refund-reason').textContent=TI.t;
+  document.getElementById('s-refund-reason').textContent='期内退款 '+tCnt.toLocaleString('zh-CN')+' 单 / '+fmtVal(tAmt,'money2')+' · 一单一个原因 · 与上方卡片同口径同区间';
+  document.getElementById('rr-t-main').textContent=TI.m;
+  document.getElementById('rr-t-side').textContent=TI.s;
+  const main=names.map(k=>{
+    const c=cnt[k],a=amt[k]||0;
+    if(key==='refundAmount')return {name:k,value:a,note:'占金额 '+(tAmt?a/tAmt*100:0).toFixed(1)+'% · '+c+' 单'};
+    if(key==='netRefundRate')return {name:k,value:rev?a/rev:0,note:c+' 单 · '+fmtVal(a,'money2')};
+    return {name:k,value:c,note:'占退单 '+(c/tCnt*100).toFixed(1)+'% · '+fmtVal(a,'money2')};
+  });
+  const mainFmt=key==='refundAmount'?'money2':(key==='netRefundRate'?'rate':'count');
+  drawBars('chart-reason-main',main,mainFmt,false);
+  // 右图统一看「单笔强度」：哪个原因最贵，和它的单数/金额结构是否错位
+  drawBars('chart-reason-side',names.map(k=>({name:k,value:cnt[k]?(amt[k]||0)/cnt[k]:0,
+    note:'单数 '+(cnt[k]/tCnt*100).toFixed(0)+'% / 金额 '+(tAmt?(amt[k]||0)/tAmt*100:0).toFixed(0)+'%'})),'money2',false);
+  const top=names[0];
+  const goodsCnt=names.filter(k=>RR_GOODS.has(k)).reduce((t,k)=>t+cnt[k],0);
+  const goodsAmt=names.filter(k=>RR_GOODS.has(k)).reduce((t,k)=>t+(amt[k]||0),0);
+  cellEl.innerHTML='<div class="stat-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">'+
+    RR_CELL('退款单数',tCnt.toLocaleString('zh-CN')+' 单','占支付单 '+(payN?tCnt/payN*100:0).toFixed(2)+'%')+
+    RR_CELL('退款金额',fmtVal(tAmt,'money2'),'净退款率 '+(rev?tAmt/rev*100:0).toFixed(2)+'%')+
+    RR_CELL('TOP 原因',top,'占退单 '+(cnt[top]/tCnt*100).toFixed(1)+'% · '+fmtVal(amt[top]||0,'money2'))+
+    RR_CELL('商品与履约问题',(goodsCnt/tCnt*100).toFixed(1)+'%','质量 / 破损 / 错漏发，是可控成本；占金额 '+(tAmt?goodsAmt/tAmt*100:0).toFixed(1)+'%')+
+  '</div>';
+}
+
+// 达成率图的纵轴窗口：围绕 100% 取整到 5% 台阶，避免 0 基线把曲线压平、也避免 91.8%/99.9% 这种脏刻度
+function TGT_WIN(vals){
+  // 窗口跨度取 20% 的整数倍，这样 4 条网格线正好落在 5% 的台阶上（90/95/100/105/110），不会出现 91.3% 这种脏刻度
+  const v=vals.concat([1]);
+  const lo0=Math.min(...v),hi0=Math.max(...v);
+  const span=Math.max(0.2,Math.ceil(Math.max(0.001,hi0-lo0)/0.2)*0.2);
+  let y0=Math.floor(((lo0+hi0)/2-span/2)/0.1)*0.1;
+  if(y0+span<hi0)y0=Math.ceil((hi0-span)/0.1)*0.1;
+  if(y0>lo0)y0=Math.floor(lo0/0.1)*0.1;
+  return {yMin:Math.max(0,y0),hi:y0+span};
+}
+
+// 缺口图的纵轴窗口：必须能装下负值（超额），并按 1/2/5 台阶取整，避免 -13,847 这种脏刻度
+function GAP_WIN(vals){
+  const v=vals.filter(x=>isFinite(x));
+  const lo=Math.min(0,...v),hi=Math.max(0,...v);
+  const span=Math.max(20000,hi-lo);
+  const step=Math.pow(10,Math.floor(Math.log10(span/4)));
+  const nice=Math.max(step,Math.ceil(span/4/step)*step);
+  const top=Math.ceil(hi/nice)*nice||nice;
+  const bot=Math.floor(lo/nice)*nice;
+  return {yMin:bot, hi:(top<=bot?bot+nice:top)};
+}
+
+/* ============ 月度目标 vs 实际（目标来自经营计划 API，按渠道下发） ============ */
+// 渠道展示顺序与配色：目标是「渠道各自」下发的，所以必须先拆渠道、再叠加合计
+const CH_ORDER = ['小程序','抖音','小红书'];
+const CH_COLOR = {'小程序':'#7c5cf6','抖音':'#0891b2','小红书':'#e11d48'};
+const CH_TOTAL_COLOR = '#1e2a44';
+// 达成率配色：达标绿 / 90% 以上金 / 以下红
+function tgtCls(r){ return r>=1?'tg-good':(r>=0.9?'tg-mid':'tg-bad'); }
+
+function drawTargetCard(cur){
+  const s=state.start,e=state.end;
+  const chs=CH_ORDER.filter(c=>state.channel.has(c));   // 渠道筛选后只保留选中的
+  const days=dateRange(s,e).length||1;
+  // ① 先算每个渠道自己的目标 / 实际 / 达成率 / 缺口
+  const chRows=chs.map(ch=>{
+    const rs=cur.filter(r=>r.channel===ch);
+    const net=rs.reduce((t,r)=>t+r.revenue-r.refundAmount,0);
+    const tg=targetBetween(s,e,ch);
+    return {ch,net,tg,ratio:tg?net/tg:0,gap:net-tg};
+  });
+  // ② 再加总和（合计达成率 = 合计净营业额 ÷ 合计目标，不是各渠道达成率的平均）
+  const tNet=chRows.reduce((t,r)=>t+r.net,0);
+  const tTg =chRows.reduce((t,r)=>t+r.tg,0);
+  const allTg=targetBetween(s,e);   // 全渠道目标，用来算「这个渠道占盘子多少」，单渠道筛选时也有意义
+  const tGap=tNet-tTg;
+  const tRatio=tTg?tNet/tTg:0;
+  document.getElementById('t-target').textContent='各月目标达成率 · '+(chs.length>1?'分渠道与合计':(chs[0]||'渠道'));
+
+  if(!tTg){
+    document.getElementById('target-cells').innerHTML='<div class="empty">当前区间不在经营计划的目标范围内（目标只覆盖 '+TARGET_MONTHS[0]+' ~ '+TARGET_MONTHS[TARGET_MONTHS.length-1]+'），无法按渠道计算达成率</div>';
+    document.getElementById('s-target').textContent='目标来源：'+TARGET_API.source+'（'+TARGET_API.plan+'）';
+    document.getElementById('chart-target').innerHTML='<div class="empty">无目标，无法画月度对比</div>';
+    return;
+  }
+  // 单元格：主数值 + 副说明
+  const C=(n,sub,cls)=>'<div class="tg-c"><div class="n '+(cls||'')+'">'+n+'</div>'+(sub?'<div class="s">'+sub+'</div>':'')+'</div>';
+  // 进度条按 120% 为满格并画一条 100% 刻度线：否则 92% 和 98% 都顶到边，看不出谁欠得多
+  const barHTML=(r)=>{
+    const col=r.ratio>=1?'#0b8a5f':(r.ratio>=0.9?'#d97706':'#c0392b');
+    return '<div class="tg-bar"><b style="width:'+Math.min(100,r.ratio/1.2*100).toFixed(1)+'%;background:'+col+'"></b><u style="left:83.3%"></u></div>';
+  };
+  const rowHTML=r=>{
+    const rc=tgtCls(r.ratio);
+    return '<div class="tg-row">'+
+      '<div class="tg-c"><div class="tg-ch"><i style="background:'+(CH_COLOR[r.ch]||'#8b98b0')+'"></i>'+r.ch+'</div>'+
+        '<div class="s">占全渠道目标 '+(allTg?(r.tg/allTg*100).toFixed(1):'0.0')+'%</div></div>'+
+      C(fmtVal(r.tg,'netRevenue'),'日均 '+fmtVal(r.tg/days,'netRevenue'))+
+      C(fmtVal(r.net,'netRevenue'),'日均 '+fmtVal(r.net/days,'netRevenue'))+
+      '<div class="tg-c"><div class="n '+rc+'">'+(r.ratio*100).toFixed(1)+'%</div>'+barHTML(r)+'</div>'+
+      C((r.gap>=0?'+':'−')+fmtVal(Math.abs(r.gap),'netRevenue'),
+        r.gap>=0?'超额 +'+((r.ratio-1)*100).toFixed(1)+' 个百分点':'缺口 '+((1-r.ratio)*100).toFixed(1)+' 个百分点',
+        r.gap>=0?'tg-good':'tg-bad')+
+    '</div>';
+  };
+  document.getElementById('target-cells').innerHTML=
+    '<div class="tg-tbl">'+
+      '<div class="tg-row tg-head"><div>渠道</div><div>本期目标</div><div>实现净营业额</div><div>目标达成率（满格 120%）</div><div>缺口 / 超额</div></div>'+
+      chRows.map(rowHTML).join('')+
+      (chRows.length>1
+        ? '<div class="tg-row tg-sum">'+
+            '<div class="tg-c"><div class="tg-ch"><i style="background:'+CH_TOTAL_COLOR+'"></i>合计</div><div class="s">'+chRows.length+' 个渠道叠加</div></div>'+
+            C(fmtVal(tTg,'netRevenue'),'日均 '+fmtVal(tTg/days,'netRevenue'))+
+            C(fmtVal(tNet,'netRevenue'),'日均 '+fmtVal(tNet/days,'netRevenue'))+
+            '<div class="tg-c"><div class="n '+tgtCls(tRatio)+'">'+(tRatio*100).toFixed(1)+'%</div>'+barHTML({ratio:tRatio})+'</div>'+
+            C((tGap>=0?'+':'−')+fmtVal(Math.abs(tGap),'netRevenue'),
+              tGap>=0?'合计超额 +'+((tRatio-1)*100).toFixed(1)+' 个百分点':'合计缺口 '+((1-tRatio)*100).toFixed(1)+' 个百分点',
+              tGap>=0?'tg-good':'tg-bad')+
+          '</div>'
+        : '')+
+    '</div>';
+  // 月度对比只画「已结束」的月份：本月未走完，实际和目标都只是半截，放进来会被误读成断崖
+  const done=TARGET_MONTHS.filter(m=>{
+    const last=m+'-'+String(monthDays(m)).padStart(2,'0');
+    return last<=e;
+  });
+  document.getElementById('s-target').textContent='目标来源：'+TARGET_API.source+'（'+TARGET_API.plan+' · 同步于 '+TARGET_API.syncedAt+'）；目标按「月 × 渠道」下发，区间内按自然日折算 · 虚线 = 目标线 100% · 仅显示已结束月份';
+  const el=document.getElementById('chart-target');
+  if(done.length<2){el.innerHTML='<div class="empty">已结束月份不足 2 个，无法画月度对比</div>';return;}
+  // 画达成率而不是两条金额线：95% 与 105% 在 0–50万的轴上几乎重合，达成率才看得出谁超谁欠
+  const monthRate=ch=>done.map(m=>{
+    const a=m+'-01',b=m+'-'+String(monthDays(m)).padStart(2,'0');
+    const rs=filtered(a,b).filter(r=>!ch||r.channel===ch);
+    const nv=rs.reduce((t,r)=>t+r.revenue-r.refundAmount,0);
+    const tg=targetBetween(a,b,ch);
+    return {x:m.slice(2),y:tg?nv/tg:0};
+  });
+  const series=chRows.map(r=>({name:r.ch,color:CH_COLOR[r.ch]||'#8b98b0',data:monthRate(r.ch)}));
+  if(chRows.length>1)series.push({name:'合计',color:CH_TOTAL_COLOR,dash:true,data:monthRate(null)});
+  const allY=series.reduce((a,se)=>a.concat(se.data.map(d=>d.y)),[]);
+  drawLine('chart-target',series,'rate',false,done.map(m=>m.slice(2)),1,TGT_WIN(allY));
+}
+
+/* ============ 缺口归因：把「欠了多少」拆成「为什么欠」 ============ */
+// 三层加法，严格闭合：
+//   缺口 = 目标 − 净额 = (目标 − 营业额) + 退款金额
+//   而 目标 − 营业额 再拆两因素（客单价 = 营业额 ÷ 支付订单数，就是看板上那张「客单价」卡）：
+//     单量效应  = (目标/P0 − 实际单量) × P0
+//     客单价效应 = 实际单量 × (环比期客单价 P0 − 本期客单价 P)
+//   两者相加 = 目标 − 营业额（数学上恒等），所以三项之和恒等于缺口，不是估的
+function gapParts(rows, pRows, tgt){
+  const REV = rows.reduce((s,r)=>s+r.revenue,0);
+  const RFD = rows.reduce((s,r)=>s+r.refundAmount,0);
+  const NET = REV - RFD;
+  const N   = rows.reduce((s,r)=>s+(r.paidOrders||0),0);
+  const pREV= pRows.reduce((s,r)=>s+r.revenue,0);
+  const pN  = pRows.reduce((s,r)=>s+(r.paidOrders||0),0);
+  const Pg  = N ? REV/N : 0;                     // 本期客单价（营业额 ÷ 支付订单数）
+  const P0  = (pN>0 && pREV>0) ? pREV/pN : Pg;   // 环比期客单价：作为基准价
+  const gap = tgt - NET;
+  let vol, price;
+  if(N>0 && P0>0){
+    const need = tgt/P0;                          // 若客单价维持环比期水平，够到目标需要多少单
+    vol   = (need - N) * P0;
+    price = N * (P0 - Pg);
+  }else{
+    vol = tgt - REV; price = 0;                   // 一单都没有：全部算单量缺口
+  }
+  return {REV,RFD,NET,N,Pg,P0,gap,refund:RFD,vol,price};
+}
+const GAP_COLORS = {refund:'#c0392b', vol:'#d97706', price:'#7c5cf6'};
+function drawGapCard(cur,prev){
+  const s=state.start,e=state.end;
+  const chs=CH_ORDER.filter(c=>state.channel.has(c));
+  // 合计目标要跟着渠道筛选走：只选抖音时，分母是抖音自己的目标，不是全渠道目标
+  const selTg=chs.reduce((a,ch)=>a+targetBetween(s,e,ch),0);
+  const byCh=chs.map(ch=>{
+    const r=cur.filter(x=>x.channel===ch), rp=prev.filter(x=>x.channel===ch);
+    return Object.assign({ch}, gapParts(r,rp,targetBetween(s,e,ch)));
+  });
+  const T=gapParts(cur,prev,selTg);
+  document.getElementById('t-gap').textContent='缺口归因 · '+(chs.length>1?'三渠道':'单渠道')+'拆解';
+  document.getElementById('s-gap').textContent='缺口 = 退款侵蚀 + 单量效应 + 客单价效应，三项相加恒等于缺口；客单价 = 营业额 ÷ 支付订单数（同「客单价」卡），单量/客单价效应按「客单价维持环比期水平」折算';
+  const money=v=>(v<0?'−':'')+fmtVal(Math.abs(v),'netRevenue');
+  const pct=(v,base)=>base?((v/base)*100).toFixed(1)+'%':'—';
+  if(!selTg || Math.abs(T.gap)<1){
+    document.getElementById('gap-cells').innerHTML='<div class="empty">'+(selTg?'本期刚好达标或超额，没有缺口可归因':'当前区间不在经营计划的目标范围内，无法归因')+'</div>';
+    document.getElementById('gap-tbl').innerHTML='';document.getElementById('gap-verdict').innerHTML='';
+    return;
+  }
+  const g=T.gap;
+  // 四格：缺口总量 → 三块成因
+  const CELL=(k,v,sub,cls)=>'<div class="stat-cell"><div class="k">'+k+'</div><div class="v '+(cls||'')+'">'+v+'</div><div class="s">'+sub+'</div></div>';
+  document.getElementById('gap-cells').innerHTML='<div class="stat-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">'+
+    CELL('本期缺口', money(g), '目标 '+money(selTg)+' / 净额 '+money(T.NET)+'（达成 '+pct(T.NET,selTg)+'）', g>0?'neg':'pos')+
+    CELL('① 退款侵蚀', money(T.refund), '占缺口 '+pct(T.refund,g)+' · 卖出去了又退掉的部分；商品与履约问题可止损', T.refund>0?'neg':'pos')+
+    CELL('② 单量效应', money(T.vol), '按环比期客单价 '+money(T.P0)+' 算需 '+Math.round(selTg/(T.P0||1))+' 单，实成交 '+T.N+' 单（'+(T.N>=Math.round(selTg/(T.P0||1))?'多':'差')+' '+Math.abs(Math.round(selTg/(T.P0||1))-T.N)+' 单）', T.vol>0?'neg':'pos')+
+    CELL('③ 客单价效应', money(T.price), '本期客单价 '+money(T.Pg)+' vs 环比期 '+money(T.P0)+'（'+(T.Pg>=T.P0?'高':'低')+' '+money(Math.abs(T.Pg-T.P0))+'）', T.price>0?'neg':'pos')+
+  '</div>';
+  // 三层加法条：宽度按绝对值占比，一眼看出哪块最拖；负值的那块是「贡献」不是「不足」
+  const parts=[['退款侵蚀',T.refund,GAP_COLORS.refund,'退款侵蚀'],['单量',T.vol,GAP_COLORS.vol,'单量不足'],['客单价',T.price,GAP_COLORS.price,'客单价不足']]
+    .map(p=>({n:p[1]<0?p[0]+'贡献':p[3],v:p[1],c:p[2]}));
+  const tot=parts.reduce((a,p)=>a+Math.abs(p.v),0);
+  // 贡献项写成「+¥8,434」而不是「−¥8,434」：名字里已有「贡献」，符号再取负会读反
+  const signed=p=>p.v<0?'+'+money(-p.v):money(p.v);
+  document.getElementById('gap-cells').innerHTML+='<div class="gap-bar">'+
+    (tot>0?parts.filter(p=>Math.abs(p.v)>0).map(p=>{
+      const w=Math.abs(p.v)/tot*100;
+      return '<div style="width:'+w.toFixed(1)+'%;background:'+p.c+'">'+(w>13?p.n+' '+signed(p):'')+'</div>';
+    }).join(''):'')+'</div>'+
+    '<div class="gap-key">'+parts.map(p=>'<span><i style="background:'+p.c+'"></i>'+p.n+' '+signed(p)+'</span>').join('')+
+    '<span style="color:var(--txt3)">正数=拖累达成，负数=超额贡献；三项相加恒等于缺口</span></div>';
+  // 渠道归因表
+  const cell=(v,cls)=>'<div class="'+(cls||'')+'">'+money(v)+'</div>';
+  const main=(r)=>{
+    const arr=[['退款侵蚀',r.refund],['单量不足',r.vol],['客单价不足',r.price]];
+    arr.sort((a,b)=>b[1]-a[1]);
+    return r.gap<=0?'<span class="tg-good">已超额</span>':(arr[0][1]<=0?'<span class="tg-good">无拖累</span>':arr[0][0]);
+  };
+  document.getElementById('gap-tbl').innerHTML='<div class="tg-tbl">'+
+    '<div class="gt-row gt-head"><div style="font-size:10px;color:var(--txt3);font-weight:600;padding:6px 10px">渠道</div>'+
+      ['缺口','退款侵蚀','单量效应','客单价效应','最大拖累'].map(h=>'<div style="font-size:10px;color:var(--txt3);font-weight:600;padding:6px 10px">'+h+'</div>').join('')+'</div>'+
+    byCh.map(r=>'<div class="gt-row tg-c" style="display:grid">'+
+      '<div class="tg-ch"><i style="background:'+(CH_COLOR[r.ch]||'#8b98b0')+'"></i>'+r.ch+'</div>'+
+      cell(r.gap,r.gap>0?'neg':'pos')+cell(r.refund)+cell(r.vol)+cell(r.price)+
+      '<div style="font-size:11px">'+main(r)+'</div></div>').join('')+
+    (byCh.length>1?'<div class="gt-row tg-sum">'+
+      '<div class="tg-c" style="display:block"><div class="tg-ch"><i style="background:'+CH_TOTAL_COLOR+'"></i>合计</div></div>'+
+      cell(g,g>0?'neg':'pos')+cell(T.refund)+cell(T.vol)+cell(T.price)+
+      '<div style="font-size:11px">'+main(T)+'</div></div>':'')+
+  '</div>';
+  // 结论句：把数字翻译成动作
+  const noRfdRate=T.REV/selTg;
+  const extraOrders=Math.max(0,Math.ceil(g/(T.Pg||1)));
+  const worst=[...byCh].sort((a,b)=>b.gap-a.gap)[0];
+  document.getElementById('gap-verdict').innerHTML=
+    '<b>怎么差的：</b>缺口 <b>'+money(g)+'</b> 里，退款侵蚀占 <b>'+pct(T.refund,g)+'</b>（'+money(T.refund)+'），单量 / 客单价合计占 '+
+    pct(T.vol+T.price,g)+'。也就是说：<b>如果退款为 0，本期达成率是 '+(noRfdRate*100).toFixed(1)+'%</b>（现在 '+pct(T.NET,selTg)+'），只差 '+((1-noRfdRate)*100).toFixed(1)+' 个百分点 —— 追平缺口的第一优先级是<b>先把退款止住</b>，再看要不要多卖。'+
+    '<br><b>怎么补：</b>按本期客单价 '+money(T.Pg)+' 折算，补平剩余缺口需要额外成交 <b>'+extraOrders+' 单</b>'+
+    (worst&&worst.gap>0?'；分渠道看 <b>'+worst.ch+'</b> 欠得最多（'+money(worst.gap)+'），主因是 '+main(worst).replace(/<[^>]+>/g,'')+'。':'。')+
+    '<br><span style="color:var(--txt3)">口径：退款侵蚀与「退款原因分类」同源，可下钻看商品与履约问题占比；单量 / 客单价效应含「客单价维持环比期」的假设，只用于比大小、不用于对账。</span>';
+}
+
+/* ============ 图表总渲染 ============ */
+function renderCharts(){
+  const key=state.metric,m=METRICS[key];
+  const trendTitle=document.getElementById('t-trend');
+  if(trendTitle)trendTitle.textContent=key==='targetRate'?m.name+'（累计）':(key==='gapAttr'?m.name+'（累计缺口）':m.name+'整体趋势');
+  const cur=filtered(state.start,state.end),prev=filtered(state.pStart,state.pEnd);
+  const dates=dateRange(state.start,state.end),pDates=dateRange(state.pStart,state.pEnd);
+  const lenDiff=pDates.length!==dates.length;
+  // 日序对齐：用「环比期自己的日期」取数，但画在本期同一横坐标上；用 dates 取会把环比全查成 0
+  const alignDates=pDates.slice(0,Math.min(pDates.length,dates.length));
+  document.getElementById('trend-warn').innerHTML=lenDiff?'<div class="warn">提示：本期 '+dates.length+' 天、环比期 '+pDates.length+' 天，长度不同；趋势按「第 N 天」日序对齐对比，非日历日期对齐。</div>':'';
+
+  // 达成率画「当天为止的累计」：单日达成率会被单日大促/掉量带得上下乱跳，累计才看得出进度
+  const trendSeries=key==='targetRate'
+    ? (()=>{
+        const cum=(rows,ds)=>{
+          const byDate={};for(const r of rows)(byDate[r.date]||(byDate[r.date]=[])).push(r);
+          let n=0,t=0;
+          return ds.map(d=>{
+            const rr=byDate[d]||[];
+            n+=rr.reduce((a,r)=>a+r.revenue-r.refundAmount,0);
+            const seen=new Set();
+            for(const r of rr){const k2=r.date+'|'+r.channel;if(seen.has(k2))continue;seen.add(k2);t+=dailyTargetOf(r.date,r.channel);}
+            return {x:d,y:t?n/t:0};
+          });
+        };
+        return [{name:'本期累计',color:'#7c5cf6',data:cum(cur,dates)},{name:'环比期累计',color:'#0891b2',dash:true,data:cum(prev,alignDates)}];
+      })()
+    // 缺口归因也画累计：单日缺口被单日大促/掉量带得乱跳，累计缺口才看得出「越欠越多还是慢慢追回」
+    : key==='gapAttr'
+    ? (()=>{
+        const cum=(rows,ds)=>{
+          const byDate={};for(const r of rows)(byDate[r.date]||(byDate[r.date]=[])).push(r);
+          let n=0,t=0;
+          return ds.map(d=>{
+            const rr=byDate[d]||[];
+            n+=rr.reduce((a,r)=>a+r.revenue-r.refundAmount,0);
+            const seen=new Set();
+            for(const r of rr){const k2=r.date+'|'+r.channel;if(seen.has(k2))continue;seen.add(k2);t+=dailyTargetOf(r.date,r.channel);}
+            return {x:d,y:t-n};
+          });
+        };
+        return [{name:'本期累计缺口',color:'#c0392b',data:cum(cur,dates)},{name:'环比期累计缺口',color:'#0891b2',dash:true,data:cum(prev,alignDates)}];
+      })()
+    : [{name:'本期',color:'#7c5cf6',data:trendByDate(cur,dates,key)},{name:'环比期',color:'#0891b2',dash:true,data:trendByDate(prev,alignDates,key)}];
+  // 达成率的曲线只在 95%~105% 之间走，0 基线会把它压平成一个"没变化"的错觉
+  const tVals=trendSeries.reduce((a,s2)=>a.concat(s2.data.map(d=>d.y)),[]);
+  const tOpts=key==='targetRate'?TGT_WIN(tVals):(key==='gapAttr'?GAP_WIN(tVals):undefined);
+  drawLine('chart-trend',trendSeries,key,lenDiff,undefined,
+    key==='targetRate'?1:(key==='gapAttr'&&tOpts&&tOpts.yMin<0?0:undefined),tOpts);
+
+  const dimLabels={channel:'小红书 / 小程序 / 抖音',ip:'TOP 8 + 其他',category:'TOP 8 + 其他',module:'TOP 8 + 其他'};
+  // 每个指标只在业务上有意义的维度下出图（如平台服务费只按渠道拆），其余维度卡隐藏
+  const ALL_DIMS=['channel','ip','category','module'];
+  const okDims=m.dims||ALL_DIMS;
+  ALL_DIMS.forEach(dim=>{
+    const seg=document.querySelector('.seg[data-dim="'+dim+'"]');
+    const dimCard=seg.closest('.chart-card');
+    const dimOk=okDims.includes(dim);
+    if(dimCard)dimCard.style.display=dimOk?'':'none';
+    if(!dimOk)return;
+    const drawOnly=m.only==='draw'&&dim==='module';
+    document.getElementById('sub-'+dim).textContent=drawOnly?'仅抽赏 3 个模块：一番赏 / 盲盒机 / 吃谷机':dimLabels[dim];
+    // 标题随指标走：比率指标下叫「渠道 · 净退款率」，比「渠道分布」准确
+    const dimBase={channel:'渠道',ip:'IP',category:'品类',module:'业务模块'};
+    const dTitleEl=document.getElementById('t-'+dim);
+    if(dTitleEl)dTitleEl.textContent=drawOnly?'抽赏模块分布':((m.rate||key==='gapAttr')?dimBase[dim]+' · '+m.name:dimBase[dim]+' 分布');
+    document.getElementById('note-'+dim).innerHTML='';
+    seg.querySelectorAll('button').forEach(b=>{
+      const isPie=b.dataset.v==='pie';
+      b.textContent=m.rate?(isPie?'对比':'趋势'):(isPie?'饼图':'趋势');
+      b.classList.toggle('on',(m.rate&&state.view[dim]==='trend')?b.dataset.v==='trend':(state.view[dim]===b.dataset.v));
+    });
+    const grouped=groupBy(cur,dim,key);
+    const groupedPrev=groupBy(prev,dim,key);
+    const effectiveView=m.rate?(state.view[dim]==='pie'?'bar':state.view[dim]):state.view[dim];
+    // 只有真的在看横条对比时才提示「比率不可相加」，趋势视图下这句是多余的
+    if(m.rate&&effectiveView==='bar')document.getElementById('note-'+dim).innerHTML='<div class="rate-note">比率指标不可跨维度相加，已改用横条对比图</div>';
+    if(effectiveView==='pie'){
+      drawPie('chart-'+dim,topN(grouped,8),key,null,dim==='channel'?CH_COLOR:null);
+    }else if(effectiveView==='bar'){
+      const curBar=grouped.length>10?grouped.slice(0,10):grouped;
+      const prevBar=curBar.map(d=>groupedPrev.find(x=>x.name===d.name)||{name:d.name,value:0});
+      drawCompareBar('chart-'+dim,curBar,key);
+    }else{
+      const names=grouped.slice(0,5).map(d=>d.name);
+      const cmap=dim==='channel'?CH_COLOR:null;
+      drawLine('chart-'+dim,names.map((n,i)=>({name:n,color:(cmap&&cmap[n])||PIE_COLORS[i%PIE_COLORS.length],data:dimTrend(cur,dim,dates,key,[n])[0].data})),key,false);
+    }
+  });
+
+  const titles={
+    revenue:['营业额商品 TOP8','按商品维度统计的营业额（未扣退款）'],
+    grossProfit:['毛利商品 TOP8','虚拟毛利 = 营业额 × 随机毛利率（仅供演示）'],
+    unitsSold:['售出件数商品 TOP8','含退货在内的毛件数口径'],
+    inventory:['库存件数商品 TOP8','期末在库件数最多 TOP8；过低断货、过高占资金'],
+    freightCost:['运费成本商品 TOP8','正向发货成本 + 小红书退单回寄成本，按商品分摊'],
+    avgOrderValue:['商品价格带分布','按价格带看客单价（营业额 ÷ 支付订单数）'],
+    repurchaseRate:['订单复购占比 TOP8','该商品复购订单 ÷ 支付订单数（≥'+MIN_SAMPLE+' 单）'],
+    drawRepurchaseRate:['抽赏复购率 TOP8','抽赏类订单中复购订单 ÷ 支付订单（≥'+MIN_SAMPLE+' 单）'],
+    netRefundRate:['净退款率商品 TOP8','该商品退款金额 ÷ 营业额（≥'+MIN_SAMPLE+' 单）'],
+    attachRate:['连带率商品 TOP8','该商品净售出件数 ÷ 支付订单数（≥'+MIN_SAMPLE+' 单，已扣虚拟退货）'],
+    inventoryAmount:['库存金额商品 TOP8','期末在库件数 × 模拟成本单价（资金占用，非越低越好）'],
+    netRevenue:['净营业额商品 TOP8','按商品维度统计的净营业额（营业额 − 退款金额）'],
+    totalNetRevenue:['综合净营业额商品 TOP8','净营业额 + 运费收入 − 运费退款（含运费完整营收）'],
+    freightIncome:['运费收入商品 TOP8','商城运费按商品拆分；抽赏运费合为「运费项目」一行'],
+    freightRefund:['运费退款商品 TOP8','商城运费退款按商品拆分；抽赏类退款为 0'],
+    refundOrders:['商品关联退款 TOP8','按商品维度统计的退款单数（虚拟口径）'],
+    refundAmount:['商品退款金额 TOP8','按商品维度统计的实际退款金额'],
+    totalOrders:['商品关联订单 TOP8','按商品维度统计的提交订单数（虚拟口径）'],
+    paidOrders:['商品关联订单 TOP8','按商品维度统计的支付订单数（虚拟口径）'],
+    shippingPackages:['商品关联订单 TOP8','按商品维度统计的发货包裹数（虚拟口径）'],
+    confirmedOrders:['商品关联订单 TOP8','按商品维度统计的确认收货订单（虚拟口径）'],
+    shippedOrders:['商品关联订单 TOP8','按商品维度统计的发货订单（虚拟口径）']
+  };
+  const t=titles[key]||['商品排行','按当前指标 TOP 8'];
+  document.getElementById('t-product').textContent=t[0];
+  document.getElementById('s-product').textContent=t[1];
+
+  // 基于全量商品榜过滤 / 展开，再按显示范围截断（修复只搜到 TOP8 的 bug）
+  const fullList=buildProductListAll(cur,key);
+  const q=state.barSearch.trim().toLowerCase();
+  const matched=q?fullList.filter(d=>d.name.toLowerCase().includes(q)):fullList;
+  const shown=state.barExpanded?matched:matched.slice(0,8);
+  document.getElementById('barHint').textContent='匹配 '+matched.length+' / '+fullList.length+' 项，当前显示 '+shown.length+' 项';
+  document.getElementById('barExpand').textContent=state.barExpanded?'收起 TOP8':'展开全部';
+  // 商品榜同样带环比：按商品名对齐环比期数值，没出现过的记 0
+  const prevFull=buildProductListAll(prev,key);
+  const prevShown=shown.map(d=>({name:d.name,value:prevFull.find(x=>x.name===d.name)?.value||0}));
+  drawBars('chart-product',shown,key,state.barExpanded||!!q);
+  // 「下单时段分布」只对订单/成交类指标有意义；「退单时间分布」只对退款类指标有意义；
+  // 成本 / 库存 / 服务费这些不是订单行为，两张时段卡都不出现（避免挂着不相关的分析）
+  const showRefundDelay=REFUND_METRICS.has(key);
+  const showHour=HOUR_METRICS.has(key);
+  const hourCard=document.getElementById('chart-order-hour').closest('.chart-card');
+  if(hourCard)hourCard.style.display=showHour?'':'none';
+  if(showHour)drawOrderHours(cur,prev);
+  const rdCard=document.getElementById('card-refund-delay');
+  if(rdCard){
+    rdCard.style.display=showRefundDelay?'':'none';
+    if(showRefundDelay)drawRefundDelay(cur,key);
+  }
+  // 退款原因：与时间分布用同一批三个退款指标，但回答的是「为什么退」，不是「多久退」
+  const rrCard=document.getElementById('card-refund-reason');
+  if(rrCard){
+    rrCard.style.display=showRefundDelay?'':'none';
+    if(showRefundDelay)drawRefundReason(cur,key);
+  }
+  // 目标达成：只在「目标达成率」指标下展开，避免每张卡下都挂一张月度目标
+  const tgtCard=document.getElementById('card-target');
+  if(tgtCard){
+    const onTgt=key==='targetRate';
+    tgtCard.style.display=onTgt?'':'none';
+    if(onTgt)drawTargetCard(cur);
+  }
+  // 缺口归因：只在「缺口归因」指标下展开
+  const gapCard=document.getElementById('card-gap');
+  if(gapCard){
+    const onGap=key==='gapAttr';
+    gapCard.style.display=onGap?'':'none';
+    if(onGap)drawGapCard(cur,prev);
+  }
+  // 平台服务费只按渠道存在，不做商品分摊（与口径卡一致）
+  const prodCard=document.getElementById('card-product');
+  if(prodCard)prodCard.style.display=m.noProduct?'none':'';
+}
+
+/* ============ 用户页派生层（V8.0：身份表 USERS + 订单表 ORDERS） ============ */
+// 口径分层：
+// · 身份类（注册 / 访问 / 实名 / 存量池）→ 走 USERS，全站口径，不随品类、IP 变化
+// · 行为类（支付 / 确认 / 退款 / 复购）→ 走 ORDERS，天然受品类、IP 筛选影响（那是订单属性）
+// 用户明细只来自自研小程序，第三方平台（小红书/抖音）不产出用户身份，所以渠道筛选对用户侧没有意义。
+
+// 订单表按日索引：渲染时只取区间内的单，避免每次扫全表
+const ORDERS_BY_DAY = Array.from({length: DAY_N}, () => []);
+for (let i = 0; i < ORDERS.length; i++) ORDERS_BY_DAY[ORDERS[i].day].push(ORDERS[i]);
+const VISIT_BY_DAY = Array.from({length: DAY_N}, () => []);
+USERS.forEach((u, i) => { for (const d of u.visitDays) VISIT_BY_DAY[d].push(i); });
+// 每人活动日（访问 ∪ 支付）：留存分析的底座，一次建好，避免每次都扫一遍订单表
+const ACT_BY_USER = USERS.map(u => new Set(u.visitDays));
+ORDERS.forEach(o => { ACT_BY_USER[o.uidx].add(o.day); });
+
+function daySpan(a, b){
+  const ia = D_IX[a], ib = D_IX[b];
+  return (ia === undefined || ib === undefined || ib < ia) ? null : [ia, ib];
+}
+function ordersIn(a, b){
+  const sp = daySpan(a, b); if (!sp) return [];
+  const out = [];
+  for (let i = sp[0]; i <= sp[1]; i++) {
+    const arr = ORDERS_BY_DAY[i];
+    for (let k = 0; k < arr.length; k++) out.push(arr[k]);
+  }
+  return out;
+}
+// 用户侧筛选：'base' = 全站口径（不看品类/IP）；'order' = 按这一单的商品过滤
+function oPass(o, mode){ return mode === 'base' ? true : (state.ip.has(o.ip) && state.category.has(o.category)); }
+
+const ORDER_FIELDS = new Set(['payDate', 'confirmDate', 'refundDate', 'repurchaseDate', 'subDate']);
+const isOrderField = f => ORDER_FIELDS.has(f);
+
+// 访问用户：期内任一次访问 ∪ 期内注册（注册当天即算一次访问）
+function visitSet(a, b, pred){
+  const sp = daySpan(a, b), set = new Set(); if (!sp) return set;
+  for (let i = sp[0]; i <= sp[1]; i++) {
+    const arr = VISIT_BY_DAY[i];
+    for (let k = 0; k < arr.length; k++) {
+      const uidx = arr[k];
+      if (pred && !pred(USERS[uidx])) continue;
+      set.add(uidx);
+    }
+  }
+  for (let i = 0; i < USERS.length; i++) {
+    const u = USERS[i];
+    if (u.regIdx >= 0 && u.regDate >= a && u.regDate <= b && (!pred || pred(u))) set.add(i);
+  }
+  return set;
+}
+function uVisitCount(a, b, pred){ return visitSet(a, b, pred).size; }
+// 期内在该日期字段上有行为（且满足筛选）的去重用户索引
+function orderUserSet(field, a, b, pred, mode){
+  const sp = daySpan(a, b), set = new Set(); if (!sp) return set;
+  for (let i = sp[0]; i <= sp[1]; i++) {
+    const arr = ORDERS_BY_DAY[i];
+    for (let k = 0; k < arr.length; k++) {
+      const o = arr[k], d = o[field];
+      if (!d || d < a || d > b) continue;
+      if (!oPass(o, mode)) continue;
+      if (pred && !pred(o)) continue;
+      set.add(o.uidx);
+    }
+  }
+  return set;
+}
+
+// 人数口径：订单日期字段 → 去重用户数；身份字段 → 直接数人
+function uCount(field, a, b, pred, mode){
+  if (field === 'visitDate') return uVisitCount(a, b, pred);
+  if (isOrderField(field)) return orderUserSet(field, a, b, pred, mode).size;
+  let n = 0;
+  for (let i = 0; i < USERS.length; i++) {
+    const u = USERS[i];
+    if (!u[field] || u[field] < a || u[field] > b) continue;
+    if (pred && !pred(u)) continue;
+    n++;
+  }
+  return n;
+}
+function uSum(field, amt, a, b, pred, mode){
+  if (isOrderField(field)) {
+    const sp = daySpan(a, b); let s = 0; if (!sp) return 0;
+    for (let i = sp[0]; i <= sp[1]; i++) {
+      const arr = ORDERS_BY_DAY[i];
+      for (let k = 0; k < arr.length; k++) {
+        const o = arr[k], d = o[field];
+        if (!d || d < a || d > b) continue;
+        if (!oPass(o, mode)) continue;
+        if (pred && !pred(o)) continue;
+        s += o[amt];
+      }
+    }
+    return s;
+  }
+  let s = 0;
+  for (let i = 0; i < USERS.length; i++) {
+    const u = USERS[i];
+    if (!u[field] || u[field] < a || u[field] > b) continue;
+    if (pred && !pred(u)) continue;
+    s += u[amt];
+  }
+  return s;
+}
+// 分组人数（去重）：一个用户只计入一个维度值
+function uGroup(field, dim, a, b, pred, mode){
+  const m = {};
+  if (field === 'visitDate') {
+    visitSet(a, b, pred).forEach(i => { const v = USERS[i][dim]; m[v] = (m[v] || 0) + 1; });
+  } else if (isOrderField(field)) {
+    // 维度可能挂在订单上（ip / 品类 / 模块），一个用户多单时按期内首单归属
+    const first = new Map();
+    const sp = daySpan(a, b);
+    if (sp) {
+      for (let i = sp[0]; i <= sp[1]; i++) {
+        const arr = ORDERS_BY_DAY[i];
+        for (let k = 0; k < arr.length; k++) {
+          const o = arr[k], d = o[field];
+          if (!d || d < a || d > b) continue;
+          if (!oPass(o, mode)) continue;
+          if (pred && !pred(o)) continue;
+          if (!first.has(o.uidx)) first.set(o.uidx, o);
+        }
+      }
+    }
+    first.forEach((o, uidx) => {
+      const v = o[dim] !== undefined ? o[dim] : USERS[uidx][dim];
+      m[v] = (m[v] || 0) + 1;
+    });
+  } else {
+    for (let i = 0; i < USERS.length; i++) {
+      const u = USERS[i];
+      if (!u[field] || u[field] < a || u[field] > b) continue;
+      if (pred && !pred(u)) continue;
+      m[u[dim]] = (m[u[dim]] || 0) + 1;
+    }
+  }
+  return Object.keys(m).map(k => ({name: k, value: m[k]})).sort((x, y) => y.value - x.value);
+}
+// 分组求和（金额）：按订单归组，取订单上的 IP / 品类 或冗余的画像字段
+function uSumGroup(field, amt, dim, a, b, pred, mode){
+  const m = {};
+  const sp = daySpan(a, b); if (!sp) return [];
+  for (let i = sp[0]; i <= sp[1]; i++) {
+    const arr = ORDERS_BY_DAY[i];
+    for (let k = 0; k < arr.length; k++) {
+      const o = arr[k], d = o[field];
+      if (!d || d < a || d > b) continue;
+      if (!oPass(o, mode)) continue;
+      if (pred && !pred(o)) continue;
+      m[o[dim]] = (m[o[dim]] || 0) + o[amt];
+    }
+  }
+  return Object.keys(m).map(k => ({name: k, value: m[k]})).sort((x, y) => y.value - x.value);
+}
+function uSeries(field, dates, pred, mode){
+  return dates.map(d => ({x: d, y: uCount(field, d, d, pred, mode)}));
+}
+// 期内支付 ≥2 单的用户（复购率的正确分子：用户维度去重，不是订单维度）
+function repUserSet(a, b, mode){
+  const cnt = new Map();
+  const sp = daySpan(a, b); if (!sp) return new Set();
+  for (let i = sp[0]; i <= sp[1]; i++) {
+    const arr = ORDERS_BY_DAY[i];
+    for (let k = 0; k < arr.length; k++) {
+      const o = arr[k];
+      if (!oPass(o, mode)) continue;
+      cnt.set(o.uidx, (cnt.get(o.uidx) || 0) + 1);
+    }
+  }
+  const set = new Set();
+  cnt.forEach((v, k) => { if (v >= 2) set.add(k); });
+  return set;
+}
+function orderCountByUser(a, b, mode){
+  const cnt = new Map();
+  const sp = daySpan(a, b); if (!sp) return cnt;
+  for (let i = sp[0]; i <= sp[1]; i++) {
+    const arr = ORDERS_BY_DAY[i];
+    for (let k = 0; k < arr.length; k++) {
+      const o = arr[k];
+      if (!oPass(o, mode)) continue;
+      cnt.set(o.uidx, (cnt.get(o.uidx) || 0) + 1);
+    }
+  }
+  return cnt;
+}
+
+/* ============ 指标趋势（用户 / 会员页点指标卡后的分析图） ============ */
+// 每个指标给出「在任意区间 [a,b] 上的取值」，用于按日重算趋势；用户页统一全站口径
+const USER_METRIC_FMT={
+  '访问用户':'count','新增用户':'count','支付用户':'count','支付转化率':'rate','新客实名率':'rate',
+  '存量用户数':'count'
+  // 存量营业额 / 存量活跃率是「整期 + 期末池」口径：虚拟数据为一人一单模型，存量用户的本期支付
+  // 只集中在 11-08~11-12 几天（42 人），拆到单日其余 25 天全为 0，画出来是假趋势，故不进这张表
+};
+function storePool(b){const cu=addDays(b,-30);return USERS.filter(u=>u.regDate<=cu);}
+// 存量池（注册满 30 天）在 [a,b] 内有支付的用户
+function storePaidUsers(end,a,b){
+  const cu=addDays(end,-30),set=new Set();
+  for(const o of ordersIn(a,b)){
+    if(o.payDate>=a&&o.payDate<=b&&USERS[o.uidx].regDate<=cu)set.add(o.uidx);
+  }
+  return Array.from(set).map(i=>USERS[i]);
+}
+function storeSalesIn(end,a,b){
+  const cu=addDays(end,-30);let s=0;
+  for(const o of ordersIn(a,b)){
+    if(o.payDate>=a&&o.payDate<=b&&USERS[o.uidx].regDate<=cu)s+=o.orderAmount;
+  }
+  return s;
+}
+function userMetricValue(key,a,b){
+  switch(key){
+    case '访问用户':return uVisitCount(a,b);
+    case '新增用户':return uCount('regDate',a,b);
+    case '支付用户':return uCount('payDate',a,b,null,'base');
+    case '支付转化率':{const d=uVisitCount(a,b);return d?uCount('payDate',a,b,null,'base')/d:0;}
+    case '新客实名率':{const n=uCount('regDate',a,b);return n?uCount('regDate',a,b,u=>u.realName)/n:0;}
+    case '存量用户数':return storePool(b).length;
+    case '存量用户营业额':return storeSalesIn(b,a,b);
+    case '存量活跃率':{const pool=storePool(b);return pool.length?storePaidUsers(b,a,b).length/pool.length:0;}
+    default:return 0;
+  }
+}
+const MEMBER_METRIC_FMT={
+  '会员贡献占比':'rate','会员营业额':'money2','会员复购率':'rate','高等级会员占比':'rate','会员客单价':'money2','会员退款用户占比':'rate'
+};
+function memberMetricValue(key,a,b){
+  const paid=uCount('payDate',a,b,null,'base');
+  const sales=uSum('payDate','orderAmount',a,b,null,'base');
+  const orderN=ordersIn(a,b).filter(o=>o.payDate>=a&&o.payDate<=b&&oPass(o,'base')).length;
+  // 分母与分子同口径：小程序渠道营业额（未扣退款），对应营收页「营业额」
+  const miniRev=RECORDS.filter(r=>r.date>=a&&r.date<=b&&r.channel===USER_CHANNEL&&state.ip.has(r.ip)&&state.category.has(r.category))
+    .reduce((t,r)=>t+r.revenue,0);
+  switch(key){
+    case '会员贡献占比':return miniRev?sales/miniRev:0;
+    case '会员营业额':return sales;
+    case '会员复购率':return paid?repUserSet(a,b).size/paid:0;
+    case '高等级会员占比':{const p=uCount('payDate',a,b,null,'base');return p?uCount('payDate',a,b,o=>o.level==='银赏'||o.level==='金赏','base')/p:0;}
+    case '会员客单价':return orderN?sales/orderN:0;
+    case '会员退款用户占比':return paid?uCount('payDate',a,b,o=>!!o.refundDate,'base')/paid:0;
+    default:return 0;
+  }
+}
+// 按会员等级一次性归集：人数 / 订单数 / 营业额 / 复购人数 / 实名人 / 退款人
+function memberLevelStat(a,b){
+  const byLv={};
+  const get=L=>byLv[L]||(byLv[L]={sales:0,orders:0,users:new Set(),rep:new Set(),real:new Set(),refund:new Set()});
+  const cnt=new Map();
+  for(const o of ordersIn(a,b)){
+    if(o.payDate<a||o.payDate>b||!oPass(o,'order'))continue;
+    const x=get(o.level);
+    x.sales+=o.orderAmount;x.orders++;x.users.add(o.uidx);
+    if(o.realName)x.real.add(o.uidx);
+    if(o.refundDate&&o.refundDate>=a&&o.refundDate<=b)x.refund.add(o.uidx);
+    cnt.set(o.uidx,(cnt.get(o.uidx)||0)+1);
+  }
+  cnt.forEach((n,k)=>{if(n>=2)get(USERS[k].level).rep.add(k);});
+  return byLv;
+}
+const PAGE_METRIC_CFG={
+  'page-user':{fmt:USER_METRIC_FMT,val:userMetricValue},
+  'page-member':{fmt:MEMBER_METRIC_FMT,val:memberMetricValue}
+};
+// 在页面图表区顶部插入（或更新）一张「该指标按日趋势」卡
+function showMetricTrend(pageId,key){
+  const cfg=PAGE_METRIC_CFG[pageId];if(!cfg)return;
+  const fmt=cfg.fmt[key]||'count',val=cfg.val;
+  const panel=document.getElementById(pageId);if(!panel)return;
+  const charts=panel.querySelector('.charts');if(!charts)return;
+  let card=document.getElementById(pageId+'-mtrend');
+  if(!card){
+    card=document.createElement('div');
+    card.className='card chart-card wide';card.id=pageId+'-mtrend';
+    card.innerHTML='<div class="chart-head"><div><span class="t" id="'+pageId+'-mtrend-t"></span>'+
+      '<span class="s" id="'+pageId+'-mtrend-s"></span></div>'+
+      '<button class="mt-close" title="收起分析">✕</button></div><div class="chart-box" id="'+pageId+'-mtrend-c"></div>';
+    charts.insertBefore(card,(charts.querySelector('.block-title')||charts.firstChild).nextSibling||charts.firstChild);
+    card.querySelector('.mt-close').addEventListener('click',()=>{
+      state.mtrend[pageId]=null;
+      panel.querySelectorAll('.mini-card[data-metric]').forEach(c=>c.classList.remove('active'));
+      hideMetricTrend(pageId);
+    });
+  }
+  card.style.display='';
+  document.getElementById(pageId+'-mtrend-t').textContent=key+' 走势分析';
+  // 口径提示：计数/金额按日累加≈指标卡；比率类是指标卡「整期比值」，每日比值平均后天然会有差异
+  const subs={
+    count:'按日走势 · 本期实线 / 环比期虚线 · 每日数值累加 ≈ 指标卡整期值（访问/存量类是时点人数，累加不等同）',
+    money2:'按日走势 · 本期实线 / 环比期虚线 · 每日金额累加 ≈ 指标卡整期值',
+    rate:'每日比率 = 当日分子 ÷ 当日分母；指标卡是「整期分子 ÷ 整期分母」，两者会有差异属正常口径差'
+  };
+  document.getElementById(pageId+'-mtrend-s').textContent=subs[fmt]||subs.count;
+  const s=state.start,e=state.end,ps=state.pStart,pe=state.pEnd;
+  const dates=dateRange(s,e),pDates=dateRange(ps,pe).slice(0,dates.length);
+  drawLine(pageId+'-mtrend-c',[
+    {name:'本期',color:'#7c5cf6',data:dates.map(d=>({x:d,y:val(key,d,d)}))},
+    {name:'环比期',color:'#0891b2',dash:true,data:pDates.map(d=>({x:d,y:val(key,d,d)}))}
+  ],fmt,false);
+}
+function hideMetricTrend(pageId){
+  const card=document.getElementById(pageId+'-mtrend');
+  if(card)card.remove();
+}
+// 绑定某页指标卡的点击联动（点卡=展开该指标走势，再点一次/点✕=收起）
+function bindMetricCards(pageId){
+  const panel=document.getElementById(pageId);if(!panel)return;
+  const cards=panel.querySelectorAll('.mini-card[data-metric]'),cur=state.mtrend[pageId];
+  cards.forEach(el=>{
+    if(!PAGE_METRIC_CFG[pageId].fmt[el.dataset.metric]){el.classList.add('static');return;} // 整期指标不拆日，不绑定下钻
+    el.classList.toggle('active',el.dataset.metric===cur);
+    el.addEventListener('click',()=>{
+      const same=state.mtrend[pageId]===el.dataset.metric;
+      state.mtrend[pageId]=same?null:el.dataset.metric;
+      cards.forEach(c=>c.classList.toggle('active',!same&&c===el));
+      if(same)hideMetricTrend(pageId);else showMetricTrend(pageId,el.dataset.metric);
+    });
+  });
+  // 改筛选/切页回来后，按仍选中的指标用新数据重画
+  if(cur)showMetricTrend(pageId,cur);else hideMetricTrend(pageId);
+}
+function miniCard(title,val,prev,fmt,note,noSample){
+  const ch=prev?(val-prev)/prev:0;
+  const cls=fmt==='rate'?(val>=prev?'up':'down'):(ch>=0?'up':'down');
+  const arrow=val>=prev?'▲':'▼';
+  // 环比主数值统一用百分比/百分点表示，差额作为次要信息；避免只显示一个看不懂来源的金额差
+  // 比率类：箭头已表方向，数值只给绝对值；计数/金额类给相对变化率
+  const pct=fmt==='rate'?(Math.abs(val-prev)*100).toFixed(1)+' 个百分点':((ch>=0?'+':'')+(ch*100).toFixed(1)+'%');
+  const diff=fmt==='rate'?'':fmtVal(Math.abs(val-prev),fmt==='money2'?'money2':'count');
+  const diffTxt=diff?(val>=prev?'+':'−')+diff:'';
+  // 分母为 0 的比率（如本期没有访问用户时的支付转化率）不能显示成 0.0%，那是没样本而不是零转化
+  const foot=noSample
+    ? '<span class="lbl" style="color:var(--gold)" title="当前区间没有分母样本，比率无意义">无有效样本 · 看不了环比</span>'
+    : '环比 <span class="chg '+cls+'">'+arrow+' '+pct+'</span>'+(diffTxt?'<span class="mc-delta">· '+diffTxt+'</span>':'')+(note?' · '+note:'');
+  return '<div class="mini-card" data-metric="'+title+'"><div class="mc-t">'+title+' <span class="q" data-def="'+title+'" title="查看口径">?</span> <span style="color:var(--gold);font-size:9px">模拟</span></div>'+
+    '<div class="mc-v">'+(noSample?'—':fmtVal(val,fmt))+'</div>'+
+    '<div class="mc-s">'+foot+'</div></div>';
+}
+function renderUserPage(){
+  const s=state.start,e=state.end,ps=state.pStart,pe=state.pEnd;
+  const rate=(a,b)=>b?a/b:0;
+  // 用户页统一全站口径（不随品类/IP 变化，筛选框已隐藏）：只按日期切本期 / 环比期
+  const c={},p={};
+  c.new=uCount('regDate',s,e);p.new=uCount('regDate',ps,pe);
+  c.visit=uVisitCount(s,e);p.visit=uVisitCount(ps,pe);
+  c.real=uCount('regDate',s,e,u=>u.realName);p.real=uCount('regDate',ps,pe,u=>u.realName);
+  c.pay=uCount('payDate',s,e,null,'base');p.pay=uCount('payDate',ps,pe,null,'base');
+  const r={real:rate(c.real,c.new),payAll:rate(c.pay,c.visit)};
+  const pr={real:rate(p.real,p.new),payAll:rate(p.pay,p.visit)};
+  // 存量池 = 截至期末注册满 30 天的人；活跃 = 存量池里本期有支付的人（分母是整池，不是本期支付的人）
+  const storeAll=storePool(e),storeAllPrev=storePool(pe);
+  const storePaid=storePaidUsers(e,s,e),storePaidPrev=storePaidUsers(pe,ps,pe);
+  const storeSales=storeSalesIn(e,s,e),storeSalesPrev=storeSalesIn(pe,ps,pe);
+  // 存量用户的本期金额明细（按来源拆分用到）
+  const storeAmt=new Map();
+  for(const o of ordersIn(s,e)){
+    if(o.payDate<s||o.payDate>e)continue;
+    if(USERS[o.uidx].regDate>addDays(e,-30))continue;
+    storeAmt.set(o.uidx,(storeAmt.get(o.uidx)||0)+o.orderAmount);
+  }
+  const repSet=repUserSet(s,e);
+  const storeActive=rate(storePaid.length,storeAll.length),storeActivePrev=rate(storePaidPrev.length,storeAllPrev.length);
+  const storeRepN=storePaid.filter(u=>repSet.has(u.idx)).length;
+  const storeRepPrevN=storePaidPrev.filter(u=>repUserSet(ps,pe).has(u.idx)).length;
+  const storeRep=rate(storeRepN,storePaid.length);
+  const storeRepPrev=rate(storeRepPrevN,storePaidPrev.length);
+  document.getElementById('userKpis').innerHTML=[
+    miniCard('访问用户',c.visit,p.visit,'count'),
+    miniCard('新增用户',c.new,p.new,'count'),
+    miniCard('支付用户',c.pay,p.pay,'count'),
+    miniCard('支付转化率',r.payAll,pr.payAll,'rate','',c.visit===0),
+    miniCard('新客实名率',r.real,pr.real,'rate','',c.new===0),
+    miniCard('存量用户数',storeAll.length,storeAllPrev.length,'count'),
+    miniCard('存量用户营业额',storeSales,storeSalesPrev,'money2','小程序 · 整期'),
+    miniCard('存量活跃率',storeActive,storeActivePrev,'rate','整期口径 · '+storePaid.length+' / '+storeAll.length.toLocaleString('zh-CN'),storeAll.length===0)
+  ].join('');
+  // 8 张卡全部可点：点哪张，下面的分析区就整块换成那张卡对应的分析（不是只换一条折线）
+  document.querySelectorAll('#userKpis .mini-card').forEach(el=>{
+    const k=el.dataset.metric;
+    el.classList.toggle('active',k===state.userMetric);
+    el.addEventListener('click',()=>{if(state.userMetric===k)return;state.userMetric=k;renderUserPage();});
+  });
+  // 分析区上下文：所有指标共用的一套基础数据
+  const dates=dateRange(s,e);
+  const totalSales=uSum('payDate','orderAmount',s,e,null,'base');
+  const ctx={s,e,ps,pe,dates,rate,c,r,
+    storeAll,storeAllPrev,storePaid,storePaidPrev,storeSales,storeSalesPrev,storeAmt,
+    storeActive,storeActivePrev,storeRep,storeRepN,
+    totalSales,newPaid:c.pay-storePaid.length,newSales:Math.max(0,totalSales-storeSales)};
+  (UA_DEFS[state.userMetric]||UA_DEFS['支付用户'])(ctx);
+}
+
+/* ============ 用户页：每张指标卡对应的分析 ============ */
+const UA_CELL=(k,v,s2)=>'<div class="stat-cell"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="s">'+s2+'</div></div>';
+function UA_CARD(t,s,id,wide){return '<div class="card chart-card'+(wide?' wide':'')+'"><div class="chart-head"><div><span class="t">'+t+'</span><span class="s">'+s+'</span></div></div><div class="chart-box" id="'+id+'"></div></div>';}
+function UA_SET(html){document.getElementById('userCharts').innerHTML=html;}
+// 某个维度上「访问→支付」的转化率（分母不足 20 人的维度不参与，避免 100% 假象）
+function UA_CONV(dim){
+  const vals={};USERS.forEach(u=>{vals[u[dim]]=1;});
+  return Object.keys(vals).map(v=>{
+    const den=uVisitCount(state.start,state.end,u=>u[dim]===v);
+    const num=uCount('payDate',state.start,state.end,o=>o[dim]===v,'base');
+    return {name:v,value:den?num/den:0,den,num};
+  }).filter(x=>x.den>=20).sort((a,b)=>b.value-a.value);
+}
+function UA_TREND(dates,fn){return dates.map(d=>({x:d,y:fn(d,d)}));}
+// 存量池按来源拆：n=该来源存量人数，act=本期有支付的存量人数，amt=本期支付金额
+function UA_STORE_SRC(ctx){
+  const m={},paid=new Set(ctx.storePaid.map(u=>u.idx));
+  ctx.storeAll.forEach(u=>{
+    const s2=m[u.source]||(m[u.source]={name:u.source,n:0,act:0,amt:0});
+    s2.n++;
+    if(paid.has(u.idx)){s2.act++;s2.amt+=ctx.storeAmt.get(u.idx)||0;}
+  });
+  return Object.keys(m).map(k=>m[k]).sort((a,b)=>b.n-a.n);
+}
+// 存量池按注册月份拆（看哪一批老客还活着）
+function UA_STORE_MONTH(ctx){
+  const m={},paid=new Set(ctx.storePaid.map(u=>u.idx));
+  ctx.storeAll.forEach(u=>{const k=u.regDate.slice(0,7);(m[k]||(m[k]=[])).push(u);});
+  const keys=Object.keys(m).sort();
+  const tail=keys.slice(-9),head=keys.slice(0,-9);
+  const out=tail.map(k=>{const arr=m[k];const act=arr.filter(u=>paid.has(u.idx));
+    return {name:k,value:arr.length,active:act.length,rate:arr.length?act.length/arr.length:0};});
+  // 月份多于 9 个时，把更早的合并成一根「更早」，否则柱子合计对不上存量池总数
+  if(head.length){
+    const arr=head.reduce((t,k)=>t.concat(m[k]),[]),act=arr.filter(u=>paid.has(u.idx));
+    out.unshift({name:'更早',value:arr.length,active:act.length,rate:arr.length?act.length/arr.length:0});
+  }
+  return out;
+}
+/* ============ 留存 / RFM / 复购间隔（用户页三张分析的底座） ============ */
+// 热力格配色：单色相按值加深，超过 60% 深度时字转白
+function heatStyle(v,max){
+  const t=max>0?Math.min(1,Math.max(0,v/max)):0;
+  const a=(0.07+t*0.78).toFixed(2);
+  return 'background:rgba(124,92,246,'+a+');color:'+(t>0.60?'#fff':'#1a2740');
+}
+// 留存曲线：全期所有注册 cohort 合并后的 D0–D30 留存率（当日有访问或支付即算留存）
+let _retCurve=null;
+function RET_CURVE(){
+  if(_retCurve)return _retCurve;
+  const out=[];
+  for(let k=0;k<=30;k++){
+    let n=0,r=0;
+    for(let i=0;i<USERS.length;i++){
+      const u=USERS[i];if(u.regIdx<0)continue;
+      const d=u.regIdx+k;if(d>END_IDX)continue;
+      n++;if(k===0||ACT_BY_USER[i].has(d))r++;
+    }
+    out.push(n?r/n:0);
+  }
+  return (_retCurve=out);
+}
+// 留存窗口：按「这段时间内回来过没有」算，不是「第 N 天当天在不在」。
+// 第一列只有 1 天 = 注册次日；不含注册当天（D0 是 100%，放进来没有信息量，也容易被读成「当天留存」）。
+const RET_WINS=[
+  {from:1, to:1,  label:'第 1 天'},
+  {from:2, to:7,  label:'2–7 天'},
+  {from:8, to:14, label:'8–14 天'},
+  {from:15,to:21, label:'15–21 天'},
+  {from:22,to:30, label:'22–30 天'}
+];
+// 按注册月 cohort 的留存矩阵；覆盖率不足 80% 的格子不给（观察窗口没走满，算了必然偏低）
+function RET_MONTHS(){
+  const m={};
+  for(let i=0;i<USERS.length;i++){
+    const u=USERS[i];if(u.regIdx<0)continue;
+    const k=u.regDate.slice(0,7);(m[k]||(m[k]=[])).push(u);
+  }
+  return Object.keys(m).sort().map(k=>{
+    const arr=m[k];
+    const cells=RET_WINS.map(w=>{
+      let n=0,r=0;
+      for(const u of arr){
+        const a=u.regIdx+w.from, b=u.regIdx+w.to;
+        if(b>END_IDX)continue;                        // 整个窗口还没走完，算出来必然偏低 → 不给数
+        n++;
+        for(let d=a;d<=b;d++){if(ACT_BY_USER[u.idx].has(d)){r++;break;}}   // 窗口内有过访问或支付即算留存
+      }
+      return {w,n,pct:n?r/n:0,ok:arr.length>0&&n/arr.length>=0.8&&n>=10};
+    });
+    return {name:k,size:arr.length,cells};
+  });
+}
+function HEAT_RET(rms){
+  if(!rms.length)return '<div class="empty">还没有可用的注册 cohort</div>';
+  const maxP=Math.max(0.05,...rms.map(r=>Math.max(0,...r.cells.filter(c=>c.ok).map(c=>c.pct))));
+  let h='<div class="heat" style="grid-template-columns:56px repeat('+RET_WINS.length+',minmax(0,1fr))"><div></div>'+
+    RET_WINS.map(w=>'<div class="heat-h" title="注册后第 '+w.from+(w.to>w.from?'–'+w.to:'')+' 天内有过访问或支付即算留存；不含注册当天">'+w.label+'</div>').join('');
+  rms.forEach(r=>{
+    h+='<div class="heat-row"><b>'+r.name.slice(2)+' 月</b><span>'+r.size+' 人</span></div>';
+    r.cells.forEach(c=>{
+      h+=c.ok
+        ? '<div class="heat-c" style="'+heatStyle(c.pct,maxP)+'">'+(c.pct*100).toFixed(1)+'%</div>'
+        : '<div class="heat-c" style="background:#f2f5fb;color:var(--txt3)">—</div>';
+    });
+  });
+  const last=rms[rms.length-1];
+  // 和上方留存曲线对齐口径：曲线是「第 N 天当天」，矩阵是「某段窗口内回来过」，后者必然更高
+  const c7=rms.map(r=>r.cells[1]).filter(c=>c.ok);
+  const avg7=c7.length?c7.reduce((a,c)=>a+c.pct,0)/c7.length:0;
+  const d7=RET_CURVE()[7];
+  return h+'</div><div class="heat-note">每行是一批同期注册的新客。<b>列是区间不是某一天</b>：第 1 天 = 注册次日，2–7 天 = 注册后第 2 到第 7 天内回来过（访问或支付），8–14 天、15–21 天、22–30 天同理，<b>都不含注册当天</b>。所以相邻两周可以一起看"这一周还剩多少人"，不会像单日曲线那样把同一个人重复算进好几列。<b>和上方留存曲线不是一个口径</b>：曲线算「第 N 天当天在不在」（D7 ≈ '+(d7*100).toFixed(0)+'%），这里算「2–7 天内回来过没有」（平均 '+(avg7*100).toFixed(0)+'%），区间天然更高，两者不能互相替代。<b>灰格</b>=这批人的这个窗口还没走完，算出来必然偏低，所以不显示。最新月份只有 '+last.size+' 人、观察窗口短，样本小波动大，<b>不要当成留存变好</b>。</div>';
+}
+// RFM：对象是「存量池」里有历史购买的人（全期订单算 F / M，R 以查询期末为基准）
+const RFM_SEG_ALL=['重要价值客户','重要保持客户','重要发展客户','重要挽留客户','一般价值客户','一般保持客户','一般发展客户','一般挽留客户'];
+let _rfmKey='',_rfmVal=null;
+function RFM_DATA(){
+  const e=state.end,ei=D_IX[e]!==undefined?D_IX[e]:END_IDX;
+  if(_rfmVal!==null&&_rfmKey===e)return _rfmVal;
+  const cutoff=addDays(e,-30);
+  const pool=USERS.filter(u=>u.regDate<=cutoff);
+  const agg=new Map();
+  for(let i=0;i<ORDERS.length;i++){
+    const o=ORDERS[i];
+    const a=agg.get(o.uidx)||{n:0,amt:0,last:0};
+    a.n++;a.amt+=o.orderAmount;if(o.day>a.last)a.last=o.day;
+    agg.set(o.uidx,a);
+  }
+  const rws=[];let neverN=0;
+  pool.forEach(u=>{
+    const a=agg.get(u.idx);
+    if(!a){neverN++;return;}
+    rws.push({idx:u.idx,r:Math.max(0,ei-a.last),n:a.n,m:a.amt});
+  });
+  if(!rws.length){_rfmKey=e;_rfmVal=null;return null;}
+  const med=f=>{const v=rws.map(f).sort((a,b)=>a-b);return v[Math.floor((v.length-1)/2)];};
+  const qr=med(x=>x.r),qf=med(x=>x.n),qm=med(x=>x.m);
+  const segOf=x=>{const R=x.r<=qr?1:0,F=x.n>=qf?1:0,M=x.m>=qm?1:0;
+    return R?(F?(M?'重要价值客户':'一般价值客户'):(M?'重要发展客户':'一般发展客户'))
+            :(F?(M?'重要保持客户':'一般保持客户'):(M?'重要挽留客户':'一般挽留客户'));};
+  const m={};
+  rws.forEach(x=>{
+    const k=segOf(x);const o=m[k]||(m[k]={name:k,n:0,amt:0,rep:0,rs:0});
+    o.n++;o.amt+=x.m;o.rs+=x.r;if(x.n>=2)o.rep++;
+  });
+  const totalAmt=rws.reduce((t,x)=>t+x.m,0);
+  const segs=Object.keys(m).map(k=>{
+    const o=m[k];o.aov=o.n?o.amt/o.n:0;o.rAvg=o.n?o.rs/o.n:0;o.share=totalAmt?o.amt/totalAmt:0;return o;
+  }).sort((a,b)=>b.amt-a.amt);
+  _rfmKey=e;
+  return (_rfmVal={pool:pool.length,rows:rws.length,neverN,totalAmt,med:{r:qr,f:qf,m:qm},segs,rws});
+}
+function RFM_MATRIX_HTML(d){
+  if(!d||!d.rws.length)return '<div class="empty">存量池里还没有历史订单</div>';
+  const rws=d.rws;
+  const q3=(f,k)=>{const v=rws.map(f).sort((a,b)=>a-b);return v[Math.floor(k*(v.length-1))];};
+  const r1=q3(x=>x.r,1/3),r2=q3(x=>x.r,2/3),m1=q3(x=>x.m,1/3),m2=q3(x=>x.m,2/3);
+  const cnt=[[0,0,0],[0,0,0],[0,0,0]],sum=[[0,0,0],[0,0,0],[0,0,0]];
+  rws.forEach(x=>{
+    const ri=x.r<=r1?0:x.r<=r2?1:2;
+    const mi=x.m>=m2?0:x.m>=m1?1:2;
+    cnt[ri][mi]++;sum[ri][mi]+=x.m;
+  });
+  const maxC=Math.max(1,...cnt[0],...cnt[1],...cnt[2]);
+  const ROWS=[['近','≤ '+r1+' 天'],['中',r1+'–'+r2+' 天'],['远','> '+r2+' 天']];
+  const COLS=[['高','≥¥'+m2.toLocaleString('zh-CN')],['中','¥'+m1.toLocaleString('zh-CN')+'–'+m2.toLocaleString('zh-CN')],['低','<¥'+m1.toLocaleString('zh-CN')]];
+  let h='<div class="heat" style="grid-template-columns:56px repeat(3,minmax(0,1fr))"><div></div>'+
+    COLS.map(c=>'<div class="heat-h">'+c[0]+'金额<br>'+c[1]+'</div>').join('');
+  for(let i=0;i<3;i++){
+    h+='<div class="heat-row"><b>'+ROWS[i][0]+'</b><span>'+ROWS[i][1]+'</span></div>';
+    cnt[i].forEach((c,j)=>{
+      const avg=c?Math.round(sum[i][j]/c):0;
+      h+='<div class="heat-c" style="'+heatStyle(c,maxC)+'">'+c+' 人<small>'+(c?'人均 '+fmtVal(avg,'money2'):'—')+'</small></div>';
+    });
+  }
+  return h+'</div><div class="heat-note">机会点在非对角线：<b>左下 = 很久没买但累计高</b>，召回价值最大；<b>右上 = 刚买过但累计低</b>，适合提客单。存量池 '+d.pool.toLocaleString('zh-CN')+' 人里 '+d.rows+' 人有历史订单（可分层），<b>'+d.neverN+' 人全期一单未下</b>，不在 RFM 范围内。</div>';
+}
+// 复购间隔 / 复购次数：按相邻两单的天数间隔、按人累计单数分组
+let _perUserDays=null;
+function perUserDays(){
+  if(_perUserDays)return _perUserDays;
+  const per=Array.from({length:USERS.length},()=>[]);
+  for(let i=0;i<ORDERS.length;i++)per[ORDERS[i].uidx].push(ORDERS[i].day);
+  per.forEach(a=>a.sort((x,y)=>x-y));
+  return (_perUserDays=per);
+}
+function REP_GAPS(idxSet){
+  const per=perUserDays();
+  const gaps=[],counts=[];
+  const scan=i=>{
+    const a=per[i];if(!a.length)return;
+    counts.push(a.length);
+    for(let k=1;k<a.length;k++)gaps.push(a[k]-a[k-1]);
+  };
+  if(idxSet)idxSet.forEach(scan);else for(let i=0;i<per.length;i++)scan(i);
+  gaps.sort((x,y)=>x-y);
+  const bins=[['≤7 天',0],['8–30 天',0],['31–60 天',0],['61–90 天',0],['90 天以上',0]];
+  gaps.forEach(g=>{const i=g<=7?0:g<=30?1:g<=60?2:g<=90?3:4;bins[i][1]++;});
+  const cb=[['1 单',0],['2 单',0],['3 单',0],['4 单',0],['5 单',0],['6 单以上',0]];
+  counts.forEach(n=>{cb[n>=6?5:n-1][1]++;});
+  return {
+    bins:bins.map(b=>({name:b[0],v:b[1]})),
+    cb:cb.map(b=>({name:b[0],v:b[1]})),
+    gapN:gaps.length,med:gaps.length?gaps[Math.floor(gaps.length/2)]:0,
+    buyers:counts.length,rep:counts.filter(n=>n>=2).length
+  };
+}
+
+const UA_DEFS={
+  '访问用户':ctx=>{
+    const {s,e,ps,pe,dates}=ctx, rate=ctx.rate;
+    // 访问 = 期内访问 ∪ 期内注册（注册当天即算一次访问）
+    const visitSeries=(dd)=>uVisitCount(dd,dd);
+    const pDates=dateRange(ps,pe).slice(0,dates.length);
+    UA_SET(
+      UA_CARD('访问用户趋势','本期实线 / 环比期虚线 · 访问 = 期内访问 ∪ 期内注册','ua-visit-trend')+
+      UA_CARD('访问来源分布','来访用户按来源 · 分母 = 期内访问用户','ua-visit-src')+
+      UA_CARD('新增 vs 回访','新增 = 期内首次注册；回访 = 注册在期外的老用户来访','ua-visit-back')+
+      UA_CARD('访问用户城市层级','来访用户的城市结构','ua-visit-city'));
+    drawLine('ua-visit-trend',[
+      {name:'本期',color:'#7c5cf6',data:dates.map(d=>({x:d,y:visitSeries(d)}))},
+      {name:'环比期',color:'#0891b2',dash:true,data:pDates.map(d=>({x:d,y:visitSeries(d)}))}
+    ],'count',false);
+    // 来源饼必须用和卡片同一个口径（期内访问 ∪ 期内注册），否则饼的合计会少于访问用户数
+    const vg=(dim)=>{const m={};visitSet(s,e).forEach(i=>{const v=USERS[i][dim];m[v]=(m[v]||0)+1;});
+      return Object.keys(m).map(k=>({name:k,value:m[k]})).sort((a,b)=>b.value-a.value);};
+    drawPie('ua-visit-src',topN(vg('source'),5),'count');
+    drawPie('ua-visit-city',topN(vg('city'),6),'count');
+    const back=uCount('visitDate',s,e,u=>u.regDate<s,'base');
+    drawCompareBar('ua-visit-back',[
+      {name:'本期新增',value:ctx.c.new},{name:'老用户回访',value:back}
+    ],'count');
+  },
+  '新增用户':ctx=>{
+    const {s,e,ps,pe,dates}=ctx;
+    const pDates=dateRange(ps,pe).slice(0,dates.length);
+    UA_SET(
+      UA_CARD('新增用户趋势','本期实线 / 环比期虚线 · 按注册日归期','ua-new-trend')+
+      UA_CARD('新增来源分布','期内注册用户按来源 · A/B/C/D 门店扫码 + 直接注册','ua-new-src')+
+      UA_CARD('新增按城市层级','期内注册用户的城市结构','ua-new-city')+
+      UA_CARD('新客实名完成情况','注册后是否完成实名 · 未实名不能进抽赏类','ua-new-real')+
+      UA_CARD('留存曲线（D1–D30）','全期所有注册 cohort 合并 · 当日有访问或支付即算留存 · D0 = 100%（注册当天）未画，否则后面全被压平','ua-ret-curve',true)+
+      UA_CARD('留存热力矩阵（按注册月 cohort）','同期注册的新客在第 1 天 / 2–7 天 / 8–14 天 / 15–21 天 / 22–30 天内回来过多少 · 不含注册当天 · 灰格=观察窗口没满','ua-ret-heat')+
+      UA_CARD('留存关键档位与首单','留存是"回来" · 首单是"当天就买"','ua-ret-stat'));
+    drawLine('ua-new-trend',[
+      {name:'本期',color:'#7c5cf6',data:uSeries('regDate',dates,null,'base')},
+      {name:'环比期',color:'#0891b2',dash:true,data:uSeries('regDate',pDates,null,'base')}
+    ],'count',false);
+    drawPie('ua-new-src',topN(uGroup('regDate','source',s,e,null,'base'),5),'count');
+    drawPie('ua-new-city',uGroup('regDate','city',s,e,null,'base'),'count');
+    drawCompareBar('ua-new-real',[
+      {name:'已实名',value:ctx.c.real},{name:'未实名',value:ctx.c.new-ctx.c.real}
+    ],'count');
+    // 留存：新增只是"来了"，留存才回答"留下没有" —— 用全期 cohort，不受本查询区间限制
+    // 从 D1 起画：D0 恒为 100%，留在图里会把后面 30 天的衰减压成一条平线
+    const rc=RET_CURVE().slice(1);
+    drawLine('ua-ret-curve',[{name:'留存率',color:'#7c5cf6',data:rc.map((v,i)=>({x:'D'+(i+1),y:v}))}],'rate',false,rc.map((v,i)=>'D'+(i+1)));
+    document.getElementById('ua-ret-heat').innerHTML=HEAT_RET(RET_MONTHS());
+    // 三档留存 + 注册当天支付率：前者是"还回来"，后者是"来了就买"
+    const rcAll=RET_CURVE();
+    const nCo=USERS.filter(u=>u.regIdx>=0).length;
+    const payD0=(()=>{let n=0,r=0;for(let i=0;i<USERS.length;i++){const u=USERS[i];if(u.regIdx<0)continue;n++;const hit=ORDERS_BY_DAY[u.regIdx].some(o=>o.uidx===i);if(hit)r++;}return n?r/n:0;})();
+    document.getElementById('ua-ret-stat').innerHTML='<div class="stat-grid">'+
+      UA_CELL('D1 留存',(rcAll[1]*100).toFixed(1)+'%','注册次日还有访问或支付')+
+      UA_CELL('D7 留存',(rcAll[7]*100).toFixed(1)+'%','第一个自然周内还回来')+
+      UA_CELL('D14 留存',(rcAll[14]*100).toFixed(1)+'%','两周后仍在的才有机会复购')+
+      UA_CELL('D30 留存',(rcAll[30]*100).toFixed(1)+'%','10 个新客一个月后剩 '+(rcAll[30]*10).toFixed(1)+' 个')+
+      UA_CELL('首周流失',((1-rcAll[7])*100).toFixed(1)+'%','100 个新客里 '+((1-rcAll[7])*100).toFixed(0)+' 个一周后再没出现')+
+      UA_CELL('注册当天支付',(payD0*100).toFixed(1)+'%','全期 '+nCo.toLocaleString('zh-CN')+' 位新客里当天就下单的比例')+
+    '</div>'+
+    '<div class="heat-note">读法：<b>D1 与 D30 不是同一批人数在减少，而是同一批人在不同天数还活跃的比例</b>。首周就流失 '+
+    ((1-rcAll[7])*100).toFixed(0)+'%，说明新客价值基本要在头 7 天兑现——第 8 天以后再投触达，成本多半打水漂。'+
+    '同时注册当天支付只有 '+(payD0*100).toFixed(1)+'%，首单不是"进店就买"，靠的是后续几天的推荐与提醒，这正是实名引导和首单券该发力的位置。</div>';
+  },
+  '支付用户':ctx=>{
+    const {s,e,ps,pe,dates}=ctx;
+    const pDates=dateRange(ps,pe).slice(0,dates.length);
+    const pg=(dim)=>uGroup('payDate',dim,s,e,null,'base');
+    UA_SET(
+      UA_CARD('支付用户趋势','本期实线 / 环比期虚线 · 按支付日归期','ua-pay-trend')+
+      UA_CARD('支付用户来源','A/B/C/D 门店 + 直接注册','ua-pay-src')+
+      UA_CARD('支付用户性别','分母 = 支付用户','ua-pay-gender')+
+      UA_CARD('支付用户年龄','分母 = 支付用户','ua-pay-age')+
+      UA_CARD('支付用户城市层级','分母 = 支付用户','ua-pay-city')+
+      UA_CARD('支付用户兴趣品类 TOP8','支付用户关联品类','ua-pay-cat'));
+    drawLine('ua-pay-trend',[
+      {name:'本期',color:'#7c5cf6',data:uSeries('payDate',dates,null,'base')},
+      {name:'环比期',color:'#0891b2',dash:true,data:uSeries('payDate',pDates,null,'base')}
+    ],'count',false);
+    drawPie('ua-pay-src',topN(pg('source'),5),'count');
+    drawPie('ua-pay-gender',pg('gender'),'count');
+    drawBars('ua-pay-age',pg('age'),'count',false);
+    drawPie('ua-pay-city',pg('city'),'count');
+    drawBars('ua-pay-cat',topN(pg('category'),8),'count',false);
+  },
+  '支付转化率':ctx=>{
+    const {s,e,ps,pe,dates,rate}=ctx;
+    const pDates=dateRange(ps,pe).slice(0,dates.length);
+    const convOn=(dd)=>uVisitCount(dd,dd)?uCount('payDate',dd,dd,null,'base')/uVisitCount(dd,dd):0;
+    UA_SET(
+      UA_CARD('支付转化率趋势','每日支付用户 ÷ 当日访问用户 · 虚线为环比期','ua-cvr-trend')+
+      UA_CARD('实名门槛的影响','已实名 vs 未实名 · 未实名进不了抽赏类','ua-cvr-real')+
+      UA_CARD('各来源转化率','分母 = 该来源的访问用户（≥20 人才参与）','ua-cvr-src')+
+      UA_CARD('各城市层级转化率','分母 = 该层级的访问用户','ua-cvr-city'));
+    drawLine('ua-cvr-trend',[
+      {name:'本期',color:'#7c5cf6',data:dates.map(d=>({x:d,y:convOn(d)}))},
+      {name:'环比期',color:'#0891b2',dash:true,data:pDates.map(d=>({x:d,y:convOn(d)}))}
+    ],'rate',false);
+    const rn=[true,false].map(v=>({name:v?'已实名':'未实名',
+      value:rate(uCount('payDate',s,e,u=>!!u.realName===v,'base'),uVisitCount(s,e,u=>!!u.realName===v))}));
+    drawCompareBar('ua-cvr-real',rn,'rate');
+    drawBars('ua-cvr-src',UA_CONV('source'),'rate',false);
+    drawBars('ua-cvr-city',UA_CONV('city'),'rate',false);
+  },
+  '新客实名率':ctx=>{
+    const {s,e,ps,pe,dates}=ctx;
+    const pDates=dateRange(ps,pe).slice(0,dates.length);
+    const rateOn=(dd)=>{const n=uCount('regDate',dd,dd,null,'base');return n?uCount('regDate',dd,dd,u=>u.realName,'base')/n:0;};
+    // 期内注册的人按来源看实名完成度
+    const srcReal=USER_SOURCES.map(v=>{
+      const den=uCount('regDate',s,e,u=>u.source===v,'base');
+      const num=uCount('regDate',s,e,u=>u.source===v&&u.realName,'base');
+      return {name:v,value:den?num/den:0,den,num};
+    }).filter(x=>x.den>=20).sort((a,b)=>b.value-a.value);
+    UA_SET(
+      UA_CARD('新客实名率趋势','每日「期内注册且已实名」÷ 当日新增 · 虚线为环比期','ua-real-trend')+
+      UA_CARD('新增 vs 已实名','两条线的差额就是要补实名的量','ua-real-gap')+
+      UA_CARD('各来源实名完成度','门店扫码有店员引导，直接注册靠自己','ua-real-src')+
+      UA_CARD('未实名拦截','未实名用户尝试进抽赏类被拦下的次数','ua-real-block'));
+    drawLine('ua-real-trend',[
+      {name:'本期',color:'#7c5cf6',data:dates.map(d=>({x:d,y:rateOn(d)}))},
+      {name:'环比期',color:'#0891b2',dash:true,data:pDates.map(d=>({x:d,y:rateOn(d)}))}
+    ],'rate',false);
+    drawLine('ua-real-gap',[
+      {name:'新增用户',color:'#7c5cf6',data:uSeries('regDate',dates,null,'base')},
+      {name:'已实名',color:'#059669',data:uSeries('realNameDate',dates,null,'base')}
+    ],'count',false);
+    drawBars('ua-real-src',srcReal,'rate',false);
+    const blocked=uCount('visitDate',s,e,u=>u.lotteryBlocked,'base');
+    document.getElementById('ua-real-block').innerHTML='<div class="stat-grid">'+
+      UA_CELL('期内被拦截',blocked.toLocaleString('zh-CN')+' 次','未实名进抽赏类被拦')+
+      UA_CELL('占来访用户',(ctx.c.visit?(blocked/ctx.c.visit*100).toFixed(1):'0')+'%','拦截率越高说明实名引导越不到位')+
+      UA_CELL('未实名支付用户',(ctx.c.pay-uCount('payDate',s,e,u=>u.realName,'base'))+' 人','只能买普通商城商品')+
+      UA_CELL('补实名可挖掘',(ctx.c.new-ctx.c.real)+' 人','本期新增里还没实名的')+
+    '</div>';
+  },
+  '存量用户数':ctx=>{
+    const {s,e,dates}=ctx;
+    const months=UA_STORE_MONTH(ctx);
+    const rf=RFM_DATA();
+    const miss=RFM_SEG_ALL.filter(k=>!rf||!rf.segs.some(o=>o.name===k));
+    UA_SET(
+      UA_CARD('存量池规模趋势','截至当日注册满 30 天的人数 · 逐日累积（时点快照，不是累计新增）','ua-store-trend')+
+      UA_CARD('存量按注册月份','各月注册到现在仍算存量的人数 · 能看出池子是靠哪几个月堆起来的','ua-store-month')+
+      UA_CARD('存量用户来源','这批老客最初从哪来','ua-store-src')+
+      UA_CARD('存量 vs 新客 人数','本期有支付的存量用户 vs 新客 · 营业额与客单价在「存量用户营业额」卡下看','ua-store-users')+
+      '<div class="block-title">老客分层（RFM）<span class="bt-note">R = 距查询期末的天数（越小越近）· F = 全期累计支付单数 · M = 全期累计金额 · 三项各按中位数二分，组合成 8 段</span></div>'+
+      UA_CARD('RFM 八段分层','柱 = 人数 · 副标 = 该段贡献金额占比与人均金额'+(miss.length?' · '+miss.join('、')+' 为 0 人（这类人不存在，不是漏算）':''),'ua-rfm-bar')+
+      UA_CARD('R × M 价值矩阵','行 = 最近购买距今（近 / 中 / 远）· 列 = 累计金额（高 / 中 / 低）','ua-rfm-mat'));
+    drawLine('ua-store-trend',[{name:'本期',color:'#7c5cf6',data:dates.map(d=>({x:d,y:storePool(d).length}))}],'count',false);
+    drawBars('ua-store-month',months.map(m=>({name:m.name,value:m.value})),'count',false);
+    const bySrc={};ctx.storeAll.forEach(u=>{bySrc[u.source]=(bySrc[u.source]||0)+1;});
+    drawPie('ua-store-src',topN(Object.keys(bySrc).map(k=>({name:k,value:bySrc[k]})).sort((x,y)=>y.value-x.value),5),'count');
+    drawCompareBar('ua-store-users',[{name:'存量用户',value:ctx.storePaid.length},{name:'新用户',value:ctx.newPaid}],'count');
+    // RFM：存量池里有历史订单的人（全期 F/M，R 以查询期末为准）
+    if(rf&&rf.segs.length){
+      drawBars('ua-rfm-bar',rf.segs.map(o=>({name:o.name,value:o.n,
+        note:(o.share*100).toFixed(1)+'% · 人均 '+fmtVal(o.aov,'money2')})),'count',false);
+      document.getElementById('ua-rfm-mat').innerHTML=RFM_MATRIX_HTML(rf);
+    }else{
+      document.getElementById('ua-rfm-bar').innerHTML='<div class="empty">存量池里还没有历史订单</div>';
+      document.getElementById('ua-rfm-mat').innerHTML='<div class="empty">存量池里还没有历史订单</div>';
+    }
+  },
+  '存量用户营业额':ctx=>{
+    const {storePaid,storeSales,newSales,newPaid}=ctx;
+    const aovOld=storePaid.length?storeSales/storePaid.length:0;
+    const aovNew=newPaid?newSales/newPaid:0;
+    UA_SET(
+      UA_CARD('存量 vs 新客 营业额','本期支付金额 · 存量 = 注册满 30 天','ua-sales-amt')+
+      UA_CARD('存量 vs 新客 人均消费','各自营业额 ÷ 各自支付人数 · 是人均消费，不是客单价（客单价分母是订单数）','ua-sales-aov')+
+      UA_CARD('存量与新客 经营质量','四个数字并排放，人均消费差距一眼能看出','ua-sales-quality')+
+      UA_CARD('存量营业额按来源','A/B/C/D 门店扫码 vs 直接注册 · 哪批老客在花钱','ua-sales-src'));
+    drawCompareBar('ua-sales-amt',[{name:'存量用户',value:storeSales},{name:'新用户',value:newSales}],'money2');
+    drawCompareBar('ua-sales-aov',[{name:'存量用户',value:aovOld},{name:'新用户',value:aovNew}],'money2');
+    document.getElementById('ua-sales-quality').innerHTML='<div class="stat-grid">'+
+      UA_CELL('存量营业额',fmtVal(storeSales,'money2'),'本期支付 '+storePaid.length+' 人')+
+      UA_CELL('新客营业额',fmtVal(newSales,'money2'),'本期支付 '+newPaid+' 人')+
+      UA_CELL('存量人均消费',fmtVal(aovOld,'money2'),'存量营业额 ÷ '+storePaid.length+' 人')+
+      UA_CELL('新客人均消费',fmtVal(aovNew,'money2'),'新客营业额 ÷ '+newPaid+' 人')+
+    '</div>';
+    // 存量营业额按来源：这批老客最初从哪来、现在谁在花钱（金额来自订单表，一人可多单）
+    const bySrc=UA_STORE_SRC(ctx);
+    drawBars('ua-sales-src',bySrc.filter(x=>x.n>=20).map(x=>({name:x.name,value:x.amt,note:x.act+' / '+x.n+' 人活跃'})),'money2',false);
+  },
+  '存量活跃率':ctx=>{
+    const bySrc=UA_STORE_SRC(ctx);
+    const gp=REP_GAPS(new Set(ctx.storeAll.map(u=>u.idx)));
+    UA_SET(
+      UA_CARD('存量活跃率按来源','哪批老客更愿意回来 · 分母 = 该来源的存量人数','ua-act-src')+
+      UA_CARD('存量活跃与复购','存量池 → 本期支付 → 复购 · 复购已按订单表真实建模','ua-act-grid')+
+      UA_CARD('复购间隔分布','存量买家相邻两单间隔 · 共 '+gp.gapN.toLocaleString('zh-CN')+' 次间隔 · 中位 '+gp.med+' 天','ua-rep-gap')+
+      UA_CARD('复购次数分布','存量买家按全期累计单数分组 · 复购 '+gp.rep+' 人 / 买家 '+gp.buyers+' 人','ua-rep-cnt'));
+    drawBars('ua-act-src',bySrc.filter(x=>x.n>=20).map(x=>({name:x.name,value:x.n?x.act/x.n:0,note:x.act+' / '+x.n+' 人'})),'rate',false);
+    document.getElementById('ua-act-grid').innerHTML='<div class="stat-grid">'+
+      UA_CELL('存量池',ctx.storeAll.length.toLocaleString('zh-CN')+' 人','注册满 30 天（截至期末）')+
+      UA_CELL('本期活跃',ctx.storePaid.length+' 人','活跃率 '+(ctx.storeActive*100).toFixed(1)+'%')+
+      UA_CELL('本期复购',ctx.storeRepN+' 人','复购率 '+(ctx.storeRep*100).toFixed(1)+'%（分母=本期活跃）')+
+      UA_CELL('沉睡用户',(ctx.storeAll.length-ctx.storePaid.length).toLocaleString('zh-CN')+' 人','本期一次都没买，占 '+(ctx.storeAll.length?((1-ctx.storeActive)*100).toFixed(1):'0')+'%')+
+    '</div>';
+    // 复购间隔看节奏（多久回来一次），复购次数看深度（一共买几单）——两个口径一起才说得清"活跃"
+    const gN=gp.gapN||1,bN=gp.buyers||1;
+    drawBars('ua-rep-gap',gp.bins.map(b=>({name:b.name,value:b.v,note:(b.v/gN*100).toFixed(1)+'%'})),'count',false);
+    drawBars('ua-rep-cnt',gp.cb.map(b=>({name:b.name,value:b.v,note:(b.v/bN*100).toFixed(1)+'%'})),'count',false);
+  }
+};
+
+/* ============ 销售漏斗页 ============ */
+const FUNNEL_STEPS=[{n:'访问',f:'visitDate'},{n:'提交订单',f:'submitDate'},{n:'支付成功',f:'payDate'},{n:'确认收货',f:'confirmDate'},{n:'复购',f:'repurchaseDate'}];
+function renderFunnelPage(){
+  const s=state.start,e=state.end,ps=state.pStart,pe=state.pEnd;
+  // 队列口径：先框定「本期访问用户」，后面每一步都只在这批人里数，所以不会出现后一步大于前一步
+  const cohort=(a,b)=>{
+    const v=visitSet(a,b);
+    const sub=new Set(),pay=new Set(),conf=new Set(),rep=new Set();
+    for(const o of ordersIn(a,b)){
+      if(!oPass(o,'order'))continue;
+      if(!v.has(o.uidx))continue;
+      if(o.payDate>=a&&o.payDate<=b){sub.add(o.uidx);pay.add(o.uidx);}
+      if(o.confirmDate&&o.confirmDate>=a&&o.confirmDate<=b)conf.add(o.uidx);
+    }
+    // 「提交未支付」的人也要算进提交这一步（订单表只记已支付单，这部分单独落在用户身上）
+    const ia=D_IX[a],ib=D_IX[b];
+    v.forEach(uidx=>{const si=USERS[uidx].submitIdx;if(si>=0&&si>=ia&&si<=ib)sub.add(uidx);});
+    // 复购：队列内本期支付 ≥2 单
+    const cnt={};ordersIn(a,b).forEach(o=>{if(o.payDate>=a&&o.payDate<=b&&oPass(o,'order')&&v.has(o.uidx))cnt[o.uidx]=(cnt[o.uidx]||0)+1;});
+    Object.keys(cnt).forEach(k=>{if(cnt[k]>=2)rep.add(Number(k));});
+    return [v.size,sub.size,pay.size,conf.size,rep.size];
+  };
+  const cur=cohort(s,e),prev=cohort(ps,pe);
+  const base=Math.max(1,cur[0]);
+  const colors=['#7c5cf6','#8b5cf6','#0891b2','#0e9fba','#d97706','#db2777'];
+  document.getElementById('funnelBody').innerHTML=FUNNEL_STEPS.map((x,i)=>{
+    const conv=i===0?1:cur[i-1]?cur[i]/cur[i-1]:0;
+    const delta=i===0?0:cur[i]-cur[i-1];
+    // 上一环节是 0 时，转化率没有分母，不能说成「转化 0.0%」
+    const rateTxt=i===0?'入口':(cur[i-1]?('转化 '+(conv*100).toFixed(1)+'% · 流失 '+Math.abs(delta)):'上一步无样本');
+    return '<div class="funnel-row"><div class="funnel-name">'+x.n+'</div>'+
+      '<div class="funnel-track"><div class="funnel-fill" style="width:'+(cur[i]/base*100).toFixed(1)+'%;background:linear-gradient(90deg,'+colors[i]+','+colors[(i+2)%colors.length]+')"></div></div>'+
+      '<div class="funnel-val">'+cur[i].toLocaleString('zh-CN')+'</div>'+
+      '<div class="funnel-rate">'+rateTxt+'</div></div>';
+  }).join('')+'<div class="mc-s" style="margin-top:8px">'+snBox('fnNote','队列口径与实名拦截（点开查看）',
+    '队列口径：先框定「本期访问用户」，后面每一步只在这批人里数，所以后一步不会超过前一步。与用户页「支付用户」'+uCount('payDate',s,e,null,'base')+' 人相比，这里只算本期访问者里的转化，两个数很接近但含义不同（用户页是全期支付人去重）。'+
+    '<br>未实名拦截：期内共 <b style="color:var(--gold)">'+uCount('visitDate',s,e,u=>u.lotteryBlocked)+'</b> 位未实名用户尝试进入抽赏类被拦截（抽赏类须实名后才能浏览与购买）',
+    state.fnOpen)+'</div>';
+  const dates=dateRange(s,e),pDates=dateRange(ps,pe).slice(0,dates.length);
+  drawLine('chart-funnel-trend',[
+    {name:'访问',color:'#7c5cf6',data:uSeries('visitDate',dates)},
+    {name:'支付',color:'#0891b2',data:uSeries('payDate',dates)},
+    {name:'确认',color:'#d97706',data:uSeries('confirmDate',dates)},
+    {name:'复购',color:'#db2777',data:uSeries('repurchaseDate',dates)}
+  ],'count',false);
+  // 品类购买转化：分母统一用期内访问用户（品类是订单属性，没法拆访问），样本过小的品类不参与
+  const visitors=Math.max(1,uVisitCount(s,e)),visitorsPrev=Math.max(1,uVisitCount(ps,pe));
+  const catConv=(a,b,denV)=>{
+    return CATEGORIES.filter(cat=>state.category.has(cat)).map(cat=>{
+      const num=uCount('payDate',a,b,o=>o.category===cat,'order');
+      return {name:cat,value:denV?num/denV:0,den:num};
+    }).filter(x=>x.den>=10).sort((x,y)=>y.value-x.value).slice(0,8);
+  };
+  drawCompareBar('chart-funnel-channel',catConv(s,e,visitors),'rate');
+}
+
+/* ============ 会员页 ============ */
+function renderMemberPage(){
+  const s=state.start,e=state.end,ps=state.pStart,pe=state.pEnd;
+  const paid=uCount('payDate',s,e,null,'base'),paidPrev=uCount('payDate',ps,pe,null,'base');
+  // 订单表口径：客单价分母是支付订单数，不再是支付用户数（一人多单后两者不再相等）
+  const ordN=ordersIn(s,e).filter(o=>o.payDate>=s&&o.payDate<=e&&oPass(o,'base')).length;
+  const ordNPrev=ordersIn(ps,pe).filter(o=>o.payDate>=ps&&o.payDate<=pe&&oPass(o,'base')).length;
+  const sales=uSum('payDate','orderAmount',s,e,null,'base'),salesPrev=uSum('payDate','orderAmount',ps,pe,null,'base');
+  // 会员贡献占比：会员营业额 ÷ 小程序渠道营业额（分子分母同为未扣退款口径，均受 IP/品类筛选）
+  const miniRev=(a,b)=>RECORDS.filter(r=>r.date>=a&&r.date<=b&&r.channel===USER_CHANNEL&&state.ip.has(r.ip)&&state.category.has(r.category))
+    .reduce((t,r)=>t+r.revenue,0);
+  const contrib=miniRev(s,e)?sales/miniRev(s,e):0,contribPrev=miniRev(ps,pe)?salesPrev/miniRev(ps,pe):0;
+  // 复购/退款都以「本期支付用户」为同一 cohort：分子分母同源，比率天然 ≤100%
+  const rep=repUserSet(s,e).size,repPrev=repUserSet(ps,pe).size;
+  const high=uCount('payDate',s,e,o=>o.level==='银赏'||o.level==='金赏','base');
+  const highPrev=uCount('payDate',ps,pe,o=>o.level==='银赏'||o.level==='金赏','base');
+  const refundU=uCount('payDate',s,e,o=>!!o.refundDate,'base'),refundPrev=uCount('payDate',ps,pe,o=>!!o.refundDate,'base');
+  const miniRevCur=miniRev(s,e),miniRevPrev=miniRev(ps,pe);
+  document.getElementById('memberKpis').innerHTML=[
+    miniCard('会员贡献占比',contrib,contribPrev,'rate','',miniRevCur===0),
+    miniCard('会员营业额',sales,salesPrev,'money2'),
+    miniCard('会员复购率',paid?rep/paid:0,paidPrev?repPrev/paidPrev:0,'rate','',paid===0),
+    miniCard('高等级会员占比',paid?high/paid:0,paidPrev?highPrev/paidPrev:0,'rate','',paid===0),
+    miniCard('会员客单价',ordN?sales/ordN:0,ordNPrev?salesPrev/ordNPrev:0,'money2','',ordN===0),
+    miniCard('会员退款用户占比',paid?refundU/paid:0,paidPrev?refundPrev/paidPrev:0,'rate','',paid===0)
+  ].join('');
+  bindMetricCards('page-member');
+  const levels=['新会员','铜赏','银赏','金赏'];
+  const st=memberLevelStat(s,e),stP=memberLevelStat(ps,pe);
+  const val=(m,l,f)=>(m[l]?f(m[l]):0);
+  drawPie('chart-member-level',levels.map(l=>({name:l,value:val(st,l,x=>x.users.size)})),'count');
+  drawBars('chart-member-sales',levels.map(l=>({name:l,value:val(st,l,x=>x.sales)})),'money2',false);
+  drawCompareBar('chart-member-repurchase',levels.map(l=>({name:l,value:val(st,l,x=>x.users.size?x.rep.size/x.users.size:0)})),'rate',
+    levels.map(l=>({name:l,value:val(stP,l,x=>x.users.size?x.rep.size/x.users.size:0)})));
+  drawCompareBar('chart-member-aov',levels.map(l=>({name:l,value:val(st,l,x=>x.orders?x.sales/x.orders:0)})),'money2',
+    levels.map(l=>({name:l,value:val(stP,l,x=>x.orders?x.sales/x.orders:0)})));
+  // 会员只在小程序，渠道结构无意义；改为看各等级的实名完成度（未实名无法抽赏）
+  drawCompareBar('chart-member-channel',levels.map(l=>({name:l,value:val(st,l,x=>x.users.size?x.real.size/x.users.size:0)})),'rate');
+}
+
+/* ============ 页面路由 ============ */
+function buildPageTabs(){
+  document.getElementById('pageTabs').innerHTML=PAGES.map(p=>'<button class="page-tab '+(p.key===state.page?'on':'')+'" data-page="'+p.key+'">'+p.name+'</button>').join('');
+  document.querySelectorAll('.page-tab').forEach(btn=>btn.addEventListener('click',()=>switchPage(btn.dataset.page)));
+}
+// 每页只显示真正生效的筛选维度，避免"选了却没反应"的假筛选：
+// · 营收页：渠道/模块决定订单归属，品类/IP 限定商品范围，全部有效
+// · 漏斗/会员：用户行为与会员身份只来自小程序，模块是订单场所不是用户属性 → 只留品类/IP
+// · 用户页（已并入原画像页）：用户页讲的是"人"，人口/来源/存量都是全站口径，品类/IP 不参与 → 只留时间
+const PAGE_FILTERS={
+  revenue:['stage','channel','module','ip','category'],
+  user:[],
+  funnel:['ip','category'],
+  member:['ip','category']
+};
+function syncFilterScope(){
+  const box=document.querySelector('.filters');if(!box)return;
+  const allow=PAGE_FILTERS[state.page]||['ip','category'];
+  let extra=0;
+  box.querySelectorAll('[data-pf]').forEach(el=>{
+    const on=allow.includes(el.dataset.pf);
+    el.hidden=!on;if(on)extra++;
+  });
+  const grid=box.querySelector('.filter-grid');
+  // 维度多的时候（营收页），两个日期框各跨 2 列，否则输入框会被挤到显示不全（2026/1…）
+  const wide=extra>=5;
+  box.querySelectorAll('[data-fixed="date"]').forEach(el=>{
+    if(wide)el.dataset.span='2';else el.removeAttribute('data-span');
+  });
+  if(grid)grid.dataset.cols=String(wide?extra+4:extra+2); // +2/+4 = 查询时间 / 环比时间
+}
+function switchPage(page){
+  if(!PAGES.some(p=>p.key===page))return;
+  state.page=page;
+  PAGES.forEach(p=>{
+    const panel=document.getElementById('page-'+p.key);
+    if(panel)panel.hidden=p.key!==page;
+  });
+  buildPageTabs();
+  syncFilterScope();
+  renderAll();
+}
+
+/* ============ 空状态 / 重置 ============ */
+function hasAnyData(){
+  const cur=filtered(state.start,state.end);
+  return METRIC_KEYS.some(k=>aggregate(cur,k)>0);
+}
+function updateScopeNote(){
+  const el=document.getElementById('scopeNote');if(!el)return;
+  if(state.page==='revenue'){el.style.display='none';el.innerHTML='';return;}
+  const catOn=state.category.size<CATEGORIES.length,ipOn=state.ip.size<IPS.length;
+  const dim=(catOn||ipOn)?'所选品类/IP':'全量品类/IP';
+  const src='<b>数据来源：</b>本页用户数据全部来自<b>自研小程序</b>。小红书 / 抖音 是我们入驻的第三方平台，只能拿到平台回传的订单与结算，拿不到注册、访问、画像与会员信息，因此不产出用户记录，渠道筛选在本页无意义（已隐藏）。';
+  const text={
+    user:'<b>用户页口径：</b>'+src+' 本页已合并原「用户画像」页，全部为<b>全站口径</b>，品类/IP 筛选已隐藏。<br><b>数据层已拆表：</b><b>用户表</b>一人一行，只存注册日、访问行为、实名、获客来源、会员等级；<b>订单表</b>一人多单，存每一笔支付明细（商品、品类、IP、金额、退款）。所以「支付用户」按人去重、「支付订单数」按单计数，客单价的分母是订单数而不是人数，两者不再相等。<br><b>存量用户</b>=截至查询期末注册满 30 天（数据里有 800 位期前注册的历史用户，才是存量池的真实来源）；「存量活跃率」分母是全部存量池，与「复购率」（分母为存量中本期支付的人）不是同一个口径，不要互相替代。',
+    funnel:'<b>漏斗口径：</b>'+src+' 漏斗按本期访问用户队列对齐，后续阶段只统计这批访问用户，所以不会出现后一步大于前一步；提交/支付/确认/复购按'+dim+'。<b>未实名用户只能浏览普通商城、无法进入抽赏类</b>，是转化流失的主要原因之一。',
+    member:'<b>会员口径：</b>'+src+' 会员等级是完全属于小程序的权益体系，第三方平台没有会员身份；等级按全期累计实付金额分位定级（新会员 / 铜赏 / 银赏 / 金赏），不是随机分配。会员人数与等级分布=小程序会员身份，营业额 / 复购 / 客单价 / 退款=订单表按'+dim+'计算；小程序约 94% 订单可关联会员身份，其余为未登录直购，所以「会员贡献占比」接近但低于 100%。'
+  }[state.page]||'';
+  // 品类/IP 被清空时，订单类指标会全部变 0，给一句明确提示，避免被当成"数据坏了"
+  const noneSel=(state.page!=='user')&&(state.category.size===0||state.ip.size===0);
+  if(text&&noneSel)text+='<br><b style="color:var(--gold)">注意：</b>当前'+(state.category.size===0?'未选择任何品类':'未选择任何 IP')+'，订单类指标（加购/提交/支付/营业额等）将为 0，身份类指标不受影响。';
+  const labels={
+    user:'口径说明 · 用户页（全站口径 · 用户表 / 订单表已拆）',
+    funnel:'口径说明 · 销售漏斗（按本期访问用户队列对齐）',
+    member:'口径说明 · 会员（会员身份只来自小程序）'
+  };
+  el.innerHTML=text?snBox('snBody',labels[state.page]||'口径说明',text,state.scopeOpen):'';
+  el.style.display=text?'block':'none';
+}
+function renderAll(){
+  if(typeof defVisible==='function'&&defVisible())closeDef();
+  updateScopeNote();
+  updateStageHint();
+  if(state.page==='user'){if(typeof renderUserPage==='function')renderUserPage();return;}
+  if(state.page==='funnel'){if(typeof renderFunnelPage==='function')renderFunnelPage();return;}
+  if(state.page==='member'){if(typeof renderMemberPage==='function')renderMemberPage();return;}
+  if(!hasAnyData()){
+    document.getElementById('kpiGroups').innerHTML='<div class="empty">当前筛选条件下暂无数据<button id="emptyClearTop">一键清空筛选</button></div>';
+    document.getElementById('emptyClearTop').addEventListener('click',resetFilters);
+    document.querySelectorAll('#page-revenue .chart-box').forEach(el=>el.innerHTML='<div class="empty">当前筛选条件下暂无数据</div>');
+    return;
+  }
+  renderKPI();renderCharts();
+}
+function resetFilters(){
+  Object.assign(state,{start:DEF.start,end:DEF.end,pStart:DEF.pStart,pEnd:DEF.pEnd,metric:'netRevenue',kGroup:'amount',barSearch:'',barExpanded:false,quickDays:30,stage:'all'});
+  // 复用同一 Set 引用，避免 MS_CFG.set 指向旧集合导致重置后多选失灵
+  Object.keys(MS_CFG).forEach(k=>{const s=MS_CFG[k].set;s.clear();MS_CFG[k].items.forEach(it=>s.add(it));});
+  Object.keys(state.view).forEach(k=>state.view[k]='pie');
+  Object.keys({startDate:'start',endDate:'end',pStart:'pStart',pEnd:'pEnd'}).forEach(id=>{
+    document.getElementById(id).value=state[{startDate:'start',endDate:'end',pStart:'pStart',pEnd:'pEnd'}[id]];
+  });
+  document.querySelectorAll('.ms').forEach(root=>{
+    const k=root.id.slice(3);root.querySelectorAll('input').forEach(cb=>cb.checked=true);updateMSText(k);
+  });
+  document.querySelectorAll('.seg').forEach(seg=>seg.querySelectorAll('button').forEach((b,i)=>b.classList.toggle('on',i===0)));
+  const sel=document.getElementById('selStage');if(sel)sel.value='all';
+  updateStageHint();
+  document.querySelectorAll('.quick button').forEach(b=>b.classList.toggle('on',b.dataset.days==='30'));
+  document.getElementById('barSearch').value='';
+  document.getElementById('t-trend').textContent='净营业额整体趋势';
+  renderAll();
+}
+
+/* ============ 事件绑定（FR-09 快捷时间 + 环比自动跟随） ============ */
+function updateStageHint(){
+  const el=document.getElementById('stageHint');if(!el)return;
+  if(state.stage==='all'||state.page!=='revenue'){el.className='stage-hint';el.innerHTML='';return;}
+  el.className='stage-hint show';
+  el.innerHTML='<b>当前为「'+(STAGE_NAMES[state.stage]||'')+'」口径：</b>营业额 / 订单 / 运费按虚拟确认收货日归属，退款按虚拟退款完成日归属；库存为期末时点，不做拆分。';
+}
+function bindEvents(){
+  const selStage=document.getElementById('selStage');
+  if(selStage)selStage.addEventListener('change',()=>{state.stage=selStage.value;updateStageHint();renderAll();});
+  const inputs={startDate:'start',endDate:'end',pStart:'pStart',pEnd:'pEnd'};
+  Object.keys(inputs).forEach(id=>{
+    const el=document.getElementById(id);
+    el.value=state[inputs[id]];
+    el.min=DATA_START;el.max=DATA_END;
+    el.addEventListener('change',()=>{
+      state[inputs[id]]=el.value||DEF[inputs[id]];
+      if(state.start>state.end){state.start=state.end;document.getElementById('startDate').value=state.start;}
+      if(state.pStart>state.pEnd){state.pStart=state.pEnd;document.getElementById('pStart').value=state.pStart;}
+      state.quickDays=null;
+      document.querySelectorAll('.quick button').forEach(b=>b.classList.remove('on'));
+      renderAll();
+    });
+  });
+  document.querySelectorAll('.quick button').forEach(btn=>btn.addEventListener('click',()=>{
+    const d=+btn.dataset.days;
+    state.quickDays=d;
+    state.end=DATA_END;state.start=addDays(DATA_END,-(d-1));
+    state.pEnd=addDays(state.start,-1);state.pStart=addDays(state.pEnd,-(d-1));
+    Object.keys(inputs).forEach(id=>document.getElementById(id).value=state[inputs[id]]);
+    document.querySelectorAll('.quick button').forEach(b=>b.classList.toggle('on',b===btn));
+    renderAll();
+  }));
+  document.querySelectorAll('.seg').forEach(seg=>seg.querySelectorAll('button').forEach(btn=>btn.addEventListener('click',()=>{
+    const dim=seg.dataset.dim;
+    state.view[dim]=btn.dataset.v;
+    seg.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===btn));
+    renderCharts();
+  })));
+  document.getElementById('barSearch').addEventListener('input',e=>{state.barSearch=e.target.value;renderCharts();});
+  document.getElementById('barExpand').addEventListener('click',()=>{state.barExpanded=!state.barExpanded;renderCharts();});
+  document.getElementById('btnReset').addEventListener('click',resetFilters);
+  document.getElementById('btnQuery').addEventListener('click',renderAll);
+  // 顶部版本说明：默认收起，只留「用法 + 百分数读法」，点按钮展开完整版本历史
+  const hintTog=document.getElementById('hintTog');
+  if(hintTog)hintTog.addEventListener('click',()=>{
+    const v=document.getElementById('hintVer'),open=v.hidden;
+    v.hidden=!open;
+    hintTog.textContent=open?'收起版本说明 ▴':'展开版本说明 ▾';
+  });
+}
+
+/* ============ 启动 ============ */
+initMS();
+bindEvents();
+buildPageTabs();
+document.getElementById('t-trend').textContent='净营业额整体趋势';
+document.querySelector('.quick button[data-days="30"]').classList.add('on');
+syncFilterScope();
+renderAll();
+</script>
+</body>
+</html>

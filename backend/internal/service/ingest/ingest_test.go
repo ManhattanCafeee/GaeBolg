@@ -1,0 +1,422 @@
+package ingest
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/client/xhs"
+	"github.com/shopspring/decimal"
+)
+
+func TestBuildSlicesAndAdaptiveBisection(t *testing.T) {
+	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	end := start.Add(50 * time.Hour)
+
+	slices := BuildSlices(start, end, BackfillSliceStep)
+	if len(slices) != 3 {
+		t.Fatalf("expected 3 backfill slices for 50h, got %d", len(slices))
+	}
+	for i, w := range slices {
+		if w.End.Sub(w.Start) > xhs.MaxWindowCreated {
+			t.Fatalf("slice[%d] duration %s exceeds 24h", i, w.End.Sub(w.Start))
+		}
+	}
+	if !slices[0].Start.Equal(start) || !slices[len(slices)-1].End.Equal(end) {
+		t.Fatalf("slices boundaries do not match [%s, %s]", start, end)
+	}
+
+	// Adaptive bisection: any window > 6h simulates hitting 10k cap
+	var calls int
+	ids, err := CollectIDsAdaptive(context.Background(), start, start.Add(24*time.Hour), func(_ context.Context, s, e time.Time) ([]string, bool, error) {
+		calls++
+		if e.Sub(s) > 6*time.Hour {
+			return nil, true, nil
+		}
+		// Include duplicate across boundary to verify deduplication
+		return []string{"P-" + s.Format("15"), "P-DUP"}, false, nil
+	})
+	if err != nil {
+		t.Fatalf("CollectIDsAdaptive error = %v", err)
+	}
+	// 24h -> 2x12h (cap) -> 4x6h (leaf) => 1 + 2 + 4 = 7 calls, 4 unique leaf IDs + 1 P-DUP = 5 IDs
+	if calls != 7 {
+		t.Fatalf("expected 7 bisection calls, got %d", calls)
+	}
+	if len(ids) != 5 {
+		t.Fatalf("expected 5 deduplicated IDs, got %d: %v", len(ids), ids)
+	}
+}
+
+func TestNormalizeOrderAndRefundRules(t *testing.T) {
+	payTime := time.Date(2026, 12, 10, 10, 0, 0, 0, shanghai)
+	confirmTime := payTime.Add(48 * time.Hour)
+
+	orderDetail := &xhs.GetOrderDetailResp{
+		PackageID:         "P1001",
+		PackageType:       xhs.PackageTypeFullPresale,
+		PackageStatus:     7,
+		CreatedTime:       payTime.Add(-2 * time.Minute).UnixMilli(),
+		PaidTime:          payTime.UnixMilli(),
+		UpdateTime:        confirmTime.UnixMilli(),
+		FinishTime:        confirmTime.UnixMilli(),
+		TotalPayAmount:    12900, // 129.00 yuan (incl. 10.00 shipping)
+		TotalShippingFree: 1000,  // 10.00 yuan
+		ItemList: []xhs.OrderItemDetail{
+			{
+				ItemID:       "ITEM-1",
+				ItemName:     "Labubu Blind Box",
+				ItemQuantity: 2,
+				SkuList: []xhs.OrderSkuDetail{
+					{
+						ItemID:           "ITEM-1",
+						SkuCode:          "SKU-A",
+						ErpCode:          "ERP-001",
+						ItemName:         "Labubu Series 3",
+						Quantity:         2,
+						PricePerSku:      5950,
+						PaidAmountPerSku: 5950,
+					},
+				},
+			},
+		},
+	}
+
+	rawOrder := NormalizeXHSOrder("seller-1", orderDetail, json.RawMessage(`{"packageId":"P1001"}`), NormalizerConfig{RefundAmountUnit: xhs.AmountUnitYuan})
+	cost := decimal.RequireFromString("25.50")
+	EnrichOrderWithMappings(&rawOrder.Order, map[SkuLookupKey]SkuDim{
+		{ExtItemID: "ITEM-1", ExtSkuCode: "SKU-A"}: {
+			IP:       "LABUBU",
+			Category: "盲盒",
+			UnitCost: &cost,
+		},
+	})
+
+	o := rawOrder.Order
+	if !o.GoodsAmount.Equal(decimal.RequireFromString("119")) {
+		t.Fatalf("GoodsAmount = %s, want 119", o.GoodsAmount)
+	}
+	if !o.ShippingFee.Equal(decimal.RequireFromString("10")) {
+		t.Fatalf("ShippingFee = %s, want 10", o.ShippingFee)
+	}
+	if o.Module != ModuleXHSPresale {
+		t.Fatalf("Module = %q, want %q", o.Module, ModuleXHSPresale)
+	}
+	if !o.IsPaid || !o.IsConfirmed || o.Stage != StageAfter {
+		t.Fatalf("unexpected paid/confirmed/stage: %v/%v/%s", o.IsPaid, o.IsConfirmed, o.Stage)
+	}
+	if len(o.Items) != 1 || o.Items[0].IP != "LABUBU" || o.Items[0].Category != "盲盒" || o.Items[0].UnitCostSnapshot == nil {
+		t.Fatalf("unexpected order items: %+v", o.Items)
+	}
+
+	// Refund applied 45 minutes after payTime (before confirmTime) with shipping refunded too
+	applyTime := payTime.Add(45 * time.Minute)
+	refundDetail := &xhs.AfterSaleDetailResp{
+		ReturnsID:             "R2001",
+		OrderID:               "P1001",
+		ReturnType:            xhs.FlexInt(xhs.ReturnTypeRefundOnly),
+		ReasonID:              "R-QUAL",
+		Reason:                "商品破损有瑕疵",
+		Status:                xhs.AfterSaleStatusCompleted,
+		Refunded:              true,
+		RefundStatus:          xhs.RefundStatusSuccess,
+		CreatedAt:             applyTime.UnixMilli(),
+		RefundTime:            applyTime.Add(10 * time.Minute).UnixMilli(),
+		UpdatedAt:             applyTime.Add(10 * time.Minute).UnixMilli(),
+		RefundFee:             json.Number("69.50"), // 59.50 goods + 10.00 shipping
+		ReturnExpressRefunded: "true",
+		Skus: []xhs.AfterSaleSku{
+			{
+				ItemID:        "ITEM-1",
+				SkuCode:       "SKU-A",
+				ItemName:      "Labubu Series 3",
+				AppliedCount:  1,
+				RefundedCount: 1,
+				ReturnPrice:   json.Number("59.50"),
+			},
+		},
+	}
+
+	rawRefund := NormalizeXHSRefund("seller-1", refundDetail, json.RawMessage(`{"returnsId":"R2001"}`), NormalizerConfig{RefundAmountUnit: xhs.AmountUnitYuan})
+	EnrichRefund(rawRefund, &OrderTimes{
+		PayTime:     o.PayTime,
+		ConfirmTime: o.ConfirmTime,
+		ShippingFee: o.ShippingFee,
+	}, map[SkuLookupKey]SkuDim{
+		{ExtItemID: "ITEM-1", ExtSkuCode: "SKU-A"}: {IP: "LABUBU", Category: "盲盒"},
+	}, &RefundReasonDim{
+		StdReason:      StdReasonQualityIssue,
+		IsControllable: true,
+	})
+
+	rf := rawRefund.Refund
+	if rf.Stage != StageBefore {
+		t.Fatalf("refund Stage = %q, want %q", rf.Stage, StageBefore)
+	}
+	if rf.DelayBand != 1 {
+		t.Fatalf("refund DelayBand = %d, want 1 (30m-1h)", rf.DelayBand)
+	}
+	if !rf.RefundGoodsAmount.Equal(decimal.RequireFromString("59.50")) {
+		t.Fatalf("RefundGoodsAmount = %s, want 59.50", rf.RefundGoodsAmount)
+	}
+	if !rf.RefundFreightAmount.Equal(decimal.RequireFromString("10")) {
+		t.Fatalf("RefundFreightAmount = %s, want 10", rf.RefundFreightAmount)
+	}
+	if rf.StdReason != StdReasonQualityIssue {
+		t.Fatalf("StdReason = %q, want %q", rf.StdReason, StdReasonQualityIssue)
+	}
+
+	// Verify DelayBand boundary cases
+	t0 := payTime
+	t15m := t0.Add(15 * time.Minute)
+	t30m := t0.Add(30 * time.Minute)
+	t1h := t0.Add(time.Hour)
+	t24h := t0.Add(24 * time.Hour)
+	t3d := t0.Add(72 * time.Hour)
+	if ClassifyDelayBand(&t0, &t15m) != 0 || ClassifyDelayBand(&t0, &t30m) != 0 {
+		t.Fatal("<=30m must map to band 0")
+	}
+	if ClassifyDelayBand(&t0, &t1h) != 1 {
+		t.Fatal("30m-1h must map to band 1")
+	}
+	if ClassifyDelayBand(&t0, &t24h) != 2 {
+		t.Fatal("1h-24h must map to band 2")
+	}
+	if ClassifyDelayBand(&t0, &t3d) != 3 {
+		t.Fatal(">24h must map to band 3")
+	}
+	if ClassifyDelayBand(nil, &t15m) != -1 {
+		t.Fatal("missing payTime must map to -1")
+	}
+}
+
+// memRepo implements Repository in memory to verify end-to-end Syncer + XHSConnector idempotency & reverse pagination.
+type memRepo struct {
+	mu          sync.Mutex
+	checkpoints map[string]*CheckpointRecord
+	orders      map[string]*NormalizedOrder
+	refunds     map[string]*NormalizedRefund
+}
+
+func newMemRepo() *memRepo {
+	return &memRepo{
+		checkpoints: make(map[string]*CheckpointRecord),
+		orders:      make(map[string]*NormalizedOrder),
+		refunds:     make(map[string]*NormalizedRefund),
+	}
+}
+
+func (m *memRepo) GetCheckpoint(_ context.Context, ch, seller, biz string) (*CheckpointRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp, ok := m.checkpoints[ch+":"+seller+":"+biz]
+	if !ok {
+		return nil, nil
+	}
+	c := *cp
+	return &c, nil
+}
+
+func (m *memRepo) SaveCheckpoint(_ context.Context, cp *CheckpointRecord) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c := *cp
+	m.checkpoints[cp.Channel+":"+cp.SellerID+":"+cp.BizType] = &c
+	return nil
+}
+
+func (m *memRepo) UpsertOrderWithItems(_ context.Context, order *NormalizedOrder) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := *order
+	m.orders[order.Channel+":"+order.ExtOrderID] = &cp
+	return nil
+}
+
+func (m *memRepo) UpsertRefundWithItems(_ context.Context, refund *NormalizedRefund) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cp := *refund
+	m.refunds[refund.Channel+":"+refund.ExtRefundID] = &cp
+	return nil
+}
+
+func (m *memRepo) FindOrderTimesByExtID(_ context.Context, ch, extOrderID string) (*OrderTimes, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	o, ok := m.orders[ch+":"+extOrderID]
+	if !ok {
+		return nil, false, nil
+	}
+	return &OrderTimes{
+		PayTime:     o.PayTime,
+		ConfirmTime: o.ConfirmTime,
+		ShippingFee: o.ShippingFee,
+	}, true, nil
+}
+
+func (m *memRepo) LookupSkuMappings(_ context.Context, _ string, _ []SkuLookupKey) (map[SkuLookupKey]SkuDim, error) {
+	return nil, nil
+}
+
+func (m *memRepo) LookupRefundReasonMapping(_ context.Context, _, _ string) (*RefundReasonDim, error) {
+	return nil, nil
+}
+
+type staticTokenStore struct {
+	rec *xhs.TokenRecord
+}
+
+func (s *staticTokenStore) GetToken(_ context.Context, _ string) (*xhs.TokenRecord, error) {
+	cp := *s.rec
+	return &cp, nil
+}
+func (s *staticTokenStore) SaveToken(_ context.Context, rec *xhs.TokenRecord) error {
+	cp := *rec
+	s.rec = &cp
+	return nil
+}
+func (s *staticTokenStore) MarkStatus(_ context.Context, _, _, _ string) error { return nil }
+func (s *staticTokenStore) ListActiveTokens(_ context.Context) ([]xhs.TokenRecord, error) {
+	return []xhs.TokenRecord{*s.rec}, nil
+}
+
+func TestSyncerReversePaginationAndIdempotency(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	var pageCalls []int
+	var mu sync.Mutex
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		switch body["method"] {
+		case xhs.MethodOrderGetList:
+			p := int(body["pageNo"].(float64))
+			mu.Lock()
+			pageCalls = append(pageCalls, p)
+			mu.Unlock()
+			var list []map[string]any
+			if p == 1 {
+				list = []map[string]any{{"packageId": "P1"}}
+			} else if p == 2 {
+				list = []map[string]any{{"packageId": "P2"}}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error_code": 0,
+				"success":    true,
+				"data": map[string]any{
+					"total":     2,
+					"pageNo":    p,
+					"pageSize":  100,
+					"maxPageNo": 2,
+					"orderList": list,
+				},
+			})
+		case xhs.MethodOrderGetDetail:
+			oid := body["orderId"].(string)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error_code": 0,
+				"success":    true,
+				"data": map[string]any{
+					"packageId":         oid,
+					"packageType":       1,
+					"packageStatus":     4,
+					"createdTime":       now.Add(-20 * time.Minute).UnixMilli(),
+					"paidTime":          now.Add(-19 * time.Minute).UnixMilli(),
+					"updateTime":        now.Add(-10 * time.Minute).UnixMilli(),
+					"totalPayAmount":    5900,
+					"totalShippingFree": 0,
+					"itemList": []map[string]any{
+						{
+							"itemId": "ITEM-1", "itemName": "Box", "itemQuantity": 1, "totalPaidAmount": 5900,
+							"skuList": []map[string]any{{"itemId": "ITEM-1", "skuCode": "S1", "itemName": "Box", "quantity": 1, "pricePerSku": 5900, "paidAmountPerSku": 5900}},
+						},
+					},
+				},
+			})
+		case xhs.MethodAfterSaleList:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error_code": 0,
+				"success":    true,
+				"data": map[string]any{
+					"pageNo":  1,
+					"haxNext": false,
+					"simpleAfterSaleList": []map[string]any{
+						{"returnsId": "R1", "packageId": "P1", "refunded": true, "refundStatus": 2},
+					},
+				},
+			})
+		case xhs.MethodAfterSaleDetail:
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"error_code": 0,
+				"success":    true,
+				"data": map[string]any{
+					"returnsId":    "R1",
+					"orderId":      "P1",
+					"returnType":   4,
+					"reason":       "不想要了",
+					"status":       4,
+					"refunded":     true,
+					"refundStatus": 2,
+					"createdAt":    now.Add(-5 * time.Minute).UnixMilli(),
+					"refundTime":   now.Add(-2 * time.Minute).UnixMilli(),
+					"updatedAt":    now.Add(-2 * time.Minute).UnixMilli(),
+					"refundFee":    59,
+					"skus":         []map[string]any{{"itemId": "ITEM-1", "skucode": "S1", "itemName": "Box", "appliedCount": 1, "refundedCount": 1, "returnPrice": 59}},
+				},
+			})
+		}
+	}))
+	defer srv.Close()
+
+	client := xhs.NewClient(xhs.Config{
+		Gateway:   srv.URL,
+		AppID:     "app",
+		AppSecret: "sec",
+		QPSLimit:  -1,
+		NowFunc:   func() time.Time { return now },
+	})
+	tokMgr := xhs.NewTokenManager(client, &staticTokenStore{
+		rec: &xhs.TokenRecord{
+			SellerID:              "seller-1",
+			AccessToken:           "tok-ok",
+			AccessTokenExpiresAt:  now.Add(24 * time.Hour),
+			RefreshToken:          "rt-ok",
+			RefreshTokenExpiresAt: now.Add(14 * 24 * time.Hour),
+			Status:                "active",
+		},
+	}, nil)
+
+	conn := NewXHSConnector(client, tokMgr, NormalizerConfig{RefundAmountUnit: xhs.AmountUnitYuan})
+	repo := newMemRepo()
+	syncer := NewSyncer(conn, repo, nil).WithNow(func() time.Time { return now })
+
+	// First run
+	sum1, err := syncer.RunIncremental(context.Background(), "seller-1")
+	if err != nil {
+		t.Fatalf("RunIncremental #1 failed: %v", err)
+	}
+	if sum1.OrdersSynced != 2 || sum1.RefundSynced != 1 {
+		t.Fatalf("unexpected sum1: %+v", sum1)
+	}
+	// Verify reverse pagination order: probe page 1, then page 2 -> page 1
+	if len(pageCalls) != 3 || pageCalls[0] != 1 || pageCalls[1] != 2 || pageCalls[2] != 1 {
+		t.Fatalf("expected reverse pagination call sequence [1, 2, 1], got %v", pageCalls)
+	}
+
+	// Second run on exact same window (idempotency check)
+	if _, err := syncer.RunIncremental(context.Background(), "seller-1"); err != nil {
+		t.Fatalf("RunIncremental #2 failed: %v", err)
+	}
+	if len(repo.orders) != 2 || len(repo.refunds) != 1 {
+		t.Fatalf("idempotency failed: orders=%d refunds=%d", len(repo.orders), len(repo.refunds))
+	}
+	// Verify refund computed DelayBand == 0 (applied 14min after payTime)
+	if rf := repo.refunds["xhs:R1"]; rf == nil || rf.DelayBand != 0 || rf.Stage != StageBefore || rf.StdReason != StdReasonDontWant {
+		t.Fatalf("unexpected enriched refund: %+v", rf)
+	}
+}

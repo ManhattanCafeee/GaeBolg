@@ -57,6 +57,10 @@ func buildMySQLDSN() string {
 
 // init initializes the database context.
 func init() {
+	if conf.IsTestBinary() {
+		// Test binaries skip conf.LoadApp(), so DB/Redis configs are unset; skip eager init.
+		return
+	}
 	Dsn = buildMySQLDSN()
 
 	logconf := logger.Config{
@@ -117,6 +121,19 @@ func Migration() {
 			&IpBan{},
 			// User-store many-to-many
 			&UserStore{},
+
+			// Channel ingestion & revenue warehouse (M1)
+			&ChannelApp{},
+			&SyncCheckpoint{},
+			&OpenAPIClient{},
+			&SkuDimMapping{},
+			&RefundReasonMapping{},
+			&MonthlyTarget{},
+			&FactOrder{},
+			&FactOrderItem{},
+			&FactRefund{},
+			&FactRefundItem{},
+			&DwsRevenueDaily{},
 		)
 	SeedRBAC()
 	SeedSystemConfigs()

@@ -13,6 +13,7 @@ import (
 	"github.com/natholdallas/natools4go/spew"
 	"github.com/natholdallas/natools4go/strs"
 	"github.com/natholdallas/natools4go/vipers"
+	"github.com/shopspring/decimal"
 	"gorm.io/gorm/logger"
 )
 
@@ -116,6 +117,24 @@ type AppConf struct {
 	// payment
 	PaymentRetryMaxConcurrency           int
 	PaymentBackgroundQueryMaxConcurrency int
+
+	// xhs (Xiaohongshu Open Platform self-developed merchant app)
+	XHSEnabled           bool
+	XHSGateway           string
+	XHSAppID             string
+	XHSAppSecret         string
+	XHSRedirectURI       string
+	XHSTokenEncSecret    string
+	XHSQPSLimit          int
+	XHSAfterSaleTimeUnit string
+	XHSRefundAmountUnit  string
+	XHSRevenueTimeBasis  string
+	XHSServiceFeeRate    string
+
+	// open_api (external M2M API gateway)
+	OpenAPIEnabled              bool
+	OpenAPITimestampSkewSeconds int
+	OpenAPIDefaultRateLimitRPM  int
 }
 
 func (a *AppConf) DebugMiddleware(c fiber.Ctx) error {
@@ -242,10 +261,37 @@ func LoadApp() {
 	App.PaymentRetryMaxConcurrency = vipers.Get("payment.retry_max_concurrency", 10)
 	App.PaymentBackgroundQueryMaxConcurrency = vipers.Get("payment.background_query_max_concurrency", 10)
 
+	// Xiaohongshu Open Platform config
+	App.XHSEnabled = vipers.Get("xhs.enabled", false)
+	App.XHSGateway = strings.TrimRight(vipers.Get("xhs.gateway", "https://ark.xiaohongshu.com/ark/open_api/v3/common_controller"), "/")
+	App.XHSAppID = vipers.Get("xhs.app_id", "")
+	App.XHSAppSecret = vipers.Get("xhs.app_secret", "")
+	App.XHSRedirectURI = vipers.Get("xhs.redirect_uri", "")
+	App.XHSTokenEncSecret = vipers.Get("xhs.token_enc_secret", "")
+	App.XHSQPSLimit = vipers.Get("xhs.qps_limit", 5)
+	if App.XHSQPSLimit <= 0 {
+		App.XHSQPSLimit = 5
+	}
+	App.XHSAfterSaleTimeUnit = strings.ToLower(vipers.Get("xhs.after_sale_time_unit", "ms"))
+	App.XHSRefundAmountUnit = strings.ToLower(vipers.Get("xhs.refund_amount_unit", "yuan"))
+	App.XHSRevenueTimeBasis = strings.ToLower(vipers.Get("xhs.revenue_time_basis", "paid_time"))
+	App.XHSServiceFeeRate = vipers.Get("xhs.service_fee_rate", "0.06")
+
+	// Open API gateway config
+	App.OpenAPIEnabled = vipers.Get("open_api.enabled", false)
+	App.OpenAPITimestampSkewSeconds = vipers.Get("open_api.timestamp_skew_seconds", 300)
+	App.OpenAPIDefaultRateLimitRPM = vipers.Get("open_api.default_rate_limit_rpm", 120)
+
 	App.MkdirAll()
 	vipers.Validate(App)
 	if err := App.checkPlaceholders(); err != nil {
 		log.Fatalf("Config validation failed: %v", err)
+	}
+	if err := App.ValidateXHSConfig(); err != nil {
+		log.Fatalf("XHS config validation failed: %v", err)
+	}
+	if err := App.ValidateOpenAPIConfig(); err != nil {
+		log.Fatalf("OpenAPI config validation failed: %v", err)
 	}
 
 	// init
@@ -298,16 +344,102 @@ func (a *AppConf) checkPlaceholders() error {
 			}...,
 		)
 	}
+	if a.XHSEnabled {
+		secrets = append(secrets,
+			[]struct {
+				field string
+				got   string
+			}{
+				{"xhs.app_id", a.XHSAppID},
+				{"xhs.app_secret", a.XHSAppSecret},
+				{"xhs.redirect_uri", a.XHSRedirectURI},
+				{"xhs.token_enc_secret", a.XHSTokenEncSecret},
+			}...,
+		)
+	}
 	var bad []string
 	for _, s := range secrets {
-		if s.got == "" || strings.Contains(s.got, "CHANGE_ME") || strings.Contains(s.got, "example.com") ||
-			s.got == "changeme" || s.got == "1900000000" || strings.HasPrefix(s.got, "0123456789abcdef") ||
-			strings.HasPrefix(s.got, "wx0000000000000000") {
+		val := strings.TrimSpace(s.got)
+		if isPlaceholderValue(val) {
 			bad = append(bad, s.field)
 		}
 	}
 	if len(bad) > 0 {
 		return fmt.Errorf("The following fields in conf.toml are still example placeholders: %s. Fill in real values (see conf.example.toml)", strings.Join(bad, ", "))
+	}
+	return nil
+}
+
+func isPlaceholderValue(val string) bool {
+	return val == "" || strings.Contains(val, "CHANGE_ME") || strings.Contains(val, "example.com") ||
+		val == "changeme" || val == "1900000000" || strings.HasPrefix(val, "0123456789abcdef") ||
+		strings.HasPrefix(val, "wx0000000000000000")
+}
+
+// EffectiveXHSTokenEncSecret returns the AES key seed for encrypting XHS OAuth tokens at rest.
+// Only falls back to JwtRoot in development mode (debug=true) when token_enc_secret is empty or a placeholder.
+// In production mode (debug=false), a dedicated non-placeholder xhs.token_enc_secret is strictly required.
+func (a *AppConf) EffectiveXHSTokenEncSecret() (string, error) {
+	s := strings.TrimSpace(a.XHSTokenEncSecret)
+	if !isPlaceholderValue(s) {
+		return s, nil
+	}
+	if a.Debug {
+		fallback := strings.TrimSpace(a.JwtRoot)
+		if fallback != "" {
+			return fallback, nil
+		}
+		return "", fmt.Errorf("xhs.token_enc_secret is unset and jwt.root fallback is empty")
+	}
+	return "", fmt.Errorf("xhs.token_enc_secret must be set to a non-placeholder value when debug=false")
+}
+
+// ValidateXHSConfig validates Xiaohongshu Open Platform configuration when enabled.
+func (a *AppConf) ValidateXHSConfig() error {
+	if !a.XHSEnabled {
+		return nil
+	}
+	if strings.TrimSpace(a.XHSGateway) == "" {
+		return fmt.Errorf("xhs.gateway is required when xhs.enabled=true")
+	}
+	if strings.TrimSpace(a.XHSAppID) == "" {
+		return fmt.Errorf("xhs.app_id is required when xhs.enabled=true")
+	}
+	if strings.TrimSpace(a.XHSAppSecret) == "" {
+		return fmt.Errorf("xhs.app_secret is required when xhs.enabled=true")
+	}
+	if strings.TrimSpace(a.XHSRedirectURI) == "" {
+		return fmt.Errorf("xhs.redirect_uri is required when xhs.enabled=true")
+	}
+	if _, err := a.EffectiveXHSTokenEncSecret(); err != nil {
+		return err
+	}
+	if a.XHSAfterSaleTimeUnit != "ms" && a.XHSAfterSaleTimeUnit != "s" {
+		return fmt.Errorf("xhs.after_sale_time_unit must be 'ms' or 's', got %q", a.XHSAfterSaleTimeUnit)
+	}
+	if a.XHSRefundAmountUnit != "yuan" && a.XHSRefundAmountUnit != "cent" {
+		return fmt.Errorf("xhs.refund_amount_unit must be 'yuan' or 'cent', got %q", a.XHSRefundAmountUnit)
+	}
+	if a.XHSRevenueTimeBasis != "paid_time" && a.XHSRevenueTimeBasis != "order_time" {
+		return fmt.Errorf("xhs.revenue_time_basis must be 'paid_time' or 'order_time', got %q", a.XHSRevenueTimeBasis)
+	}
+	feeRate, err := decimal.NewFromString(strings.TrimSpace(a.XHSServiceFeeRate))
+	if err != nil || feeRate.IsNegative() || feeRate.GreaterThan(decimal.NewFromInt(1)) {
+		return fmt.Errorf("xhs.service_fee_rate must be a decimal between 0 and 1, got %q", a.XHSServiceFeeRate)
+	}
+	return nil
+}
+
+// ValidateOpenAPIConfig validates external M2M Open API gateway settings when enabled.
+func (a *AppConf) ValidateOpenAPIConfig() error {
+	if !a.OpenAPIEnabled {
+		return nil
+	}
+	if a.OpenAPITimestampSkewSeconds <= 0 {
+		return fmt.Errorf("open_api.timestamp_skew_seconds must be > 0, got %d", a.OpenAPITimestampSkewSeconds)
+	}
+	if a.OpenAPIDefaultRateLimitRPM <= 0 {
+		return fmt.Errorf("open_api.default_rate_limit_rpm must be > 0, got %d", a.OpenAPIDefaultRateLimitRPM)
 	}
 	return nil
 }

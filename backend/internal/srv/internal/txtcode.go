@@ -40,3 +40,12 @@ const (
 	LoginThrottled     = "err.login.throttled"      // Too many sign-in attempts
 	IpBanExists        = "err.ipban.exists"         // This IP is already banned
 )
+
+// xhs & open_api
+const (
+	XHSDisabled     = "err.xhs.disabled"
+	XHSOAuthFailed  = "err.xhs.oauth.failed"
+	XHSTokenExpired = "err.xhs.token.expired"
+	XHSSyncLocked   = "err.xhs.sync.locked"
+	XHSSyncFailed   = "err.xhs.sync.failed"
+)

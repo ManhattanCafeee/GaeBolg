@@ -93,6 +93,148 @@ erDiagram
     }
 
     %% ==============================
+    %% Channel Ingestion & Revenue Warehouse
+    %% ==============================
+    CHANNEL_APP {
+        uint id PK "ID"
+        varchar channel "Channel; UK(channel,seller_id)"
+        varchar seller_id "External seller ID; UK"
+        varchar seller_name "Shop name"
+        varchar app_id "Platform app ID"
+        text access_token "Encrypted OAuth2 access token"
+        datetime access_token_expires_at "AT expiry"
+        text refresh_token "Encrypted OAuth2 refresh token"
+        datetime refresh_token_expires_at "RT expiry"
+        varchar status "Status: active/expired/revoked"
+    }
+
+    SYNC_CHECKPOINT {
+        uint id PK "ID"
+        varchar channel "Channel; UK(channel,seller_id,biz_type)"
+        varchar seller_id "External seller ID; UK"
+        varchar biz_type "Biz type; UK"
+        datetime cursor_time "Last synced watermark"
+        varchar last_status "Status: ok/running/failed"
+        int last_count "Last synced count"
+    }
+
+    OPEN_API_CLIENT {
+        uint id PK "ID"
+        varchar name "Client display name"
+        varchar app_key "M2M app key; UK"
+        text app_secret_enc "Encrypted HMAC secret"
+        json allowed_channels "Allowed channels"
+        json allowed_scopes "Allowed scopes"
+        int rate_limit_rpm "Rate limit RPM"
+        varchar status "Status: active/disabled"
+    }
+
+    SKU_DIM_MAPPING {
+        uint id PK "ID"
+        varchar channel "Channel; UK(channel,ext_item_id,ext_sku_code)"
+        varchar ext_item_id "External item ID; UK"
+        varchar ext_sku_code "External SKU code; UK"
+        varchar erp_code "Merchant ERP code"
+        varchar ip "Business IP"
+        varchar category "Business category"
+        varchar module_override "Optional module override"
+        decimal unit_cost "Optional unit cost (12,2)"
+    }
+
+    REFUND_REASON_MAPPING {
+        uint id PK "ID"
+        varchar channel "Channel; UK(channel,ext_reason_id)"
+        varchar ext_reason_id "External reason ID; UK"
+        varchar ext_reason_text "External reason text"
+        varchar std_reason "Standard 7-category reason"
+        tinyint is_controllable "Controllable cost flag"
+    }
+
+    MONTHLY_TARGET {
+        uint id PK "ID"
+        varchar month "YYYY-MM; UK(month,channel)"
+        varchar channel "Channel; UK"
+        decimal target_amount "Monthly target (14,2)"
+        varchar source "Source: manual/plan_api"
+    }
+
+    FACT_ORDER {
+        uint id PK "ID"
+        varchar channel "Channel; UK(channel,ext_order_id)"
+        varchar seller_id "Seller ID"
+        varchar ext_order_id "External order ID; UK"
+        varchar module "Business module"
+        datetime order_time "Order time"
+        datetime pay_time "Pay time"
+        datetime confirm_time "Receipt confirm time"
+        decimal goods_amount "Goods amount excl shipping (14,2)"
+        decimal shipping_fee "Shipping fee (14,2)"
+        decimal total_pay_amount "Total paid (14,2)"
+        varchar stage "Receipt stage: before/after"
+        json raw_json "Raw upstream order JSON"
+    }
+
+    FACT_ORDER_ITEM {
+        uint id PK "ID"
+        uint order_id FK "fact_orders.id"
+        varchar channel "Channel"
+        varchar ext_order_id "External order ID"
+        varchar ext_item_id "External item ID"
+        varchar ext_sku_code "External SKU code"
+        varchar ip "Business IP"
+        varchar category "Business category"
+        int quantity "Purchased quantity"
+        decimal paid_amount "Line paid amount (14,2)"
+    }
+
+    FACT_REFUND {
+        uint id PK "ID"
+        varchar channel "Channel; UK(channel,ext_refund_id)"
+        varchar seller_id "Seller ID"
+        varchar ext_refund_id "External refund ID; UK"
+        varchar ext_order_id "Associated external order ID"
+        tinyint is_refunded "Refund succeeded flag"
+        datetime apply_time "Apply time"
+        datetime refund_finish_time "Refund finish time"
+        decimal refund_goods_amount "Refund goods amount (14,2)"
+        decimal refund_freight_amount "Refund freight amount (14,2)"
+        varchar stage "Receipt stage: before/after"
+        tinyint delay_band "Delay band: -1 or 0..3"
+        varchar std_reason "Standard 7-category reason"
+        json raw_json "Raw upstream refund JSON"
+    }
+
+    FACT_REFUND_ITEM {
+        uint id PK "ID"
+        uint refund_id FK "fact_refunds.id"
+        varchar channel "Channel"
+        varchar ext_refund_id "External refund ID"
+        varchar ext_item_id "External item ID"
+        varchar ext_sku_code "External SKU code"
+        varchar ip "Business IP"
+        varchar category "Business category"
+        int refunded_qty "Refunded quantity"
+        decimal refund_amount "Line refund amount (14,2)"
+    }
+
+    DWS_REVENUE_DAILY {
+        uint id PK "ID"
+        varchar biz_date "YYYY-MM-DD; UK"
+        varchar channel "Channel; UK"
+        varchar stage "Stage; UK"
+        varchar module "Module; UK"
+        varchar ip "IP; UK"
+        varchar category "Category; UK"
+        varchar product_key "Product key; UK"
+        int paid_orders "Paid order count"
+        decimal revenue "Gross goods revenue (14,2)"
+        int refund_orders "Refunded order count"
+        decimal refund_amount "Refund goods amount (14,2)"
+        decimal gross_profit "Nullable gross profit (14,2)"
+        decimal service_fee_est "Estimated fee (14,2)"
+    }
+
+    %% ==============================
     %% Relationships
     %% ==============================
     SYS_USER ||--o{ USER_STORE : "Multi-store binding"
@@ -102,3 +244,9 @@ erDiagram
     ROLE ||--o{ PERMISSION : "Permissions (role_permissions)"
     SYS_USER ||--o{ REFRESH_TOKEN_RECORD : "Token records"
     SYS_USER ||--o{ IP_BAN : "Ban operations"
+    CHANNEL_APP ||--o{ SYNC_CHECKPOINT : "Sync watermarks"
+    CHANNEL_APP ||--o{ FACT_ORDER : "Ingested orders"
+    CHANNEL_APP ||--o{ FACT_REFUND : "Ingested refunds"
+    FACT_ORDER ||--o{ FACT_ORDER_ITEM : "Order SKU lines"
+    FACT_REFUND ||--o{ FACT_REFUND_ITEM : "Refund SKU lines"
+    FACT_ORDER ||--o{ FACT_REFUND : "Order after-sales"

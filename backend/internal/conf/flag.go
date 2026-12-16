@@ -17,6 +17,14 @@ type FlagConf struct {
 	Migration   bool
 	Sync        bool
 	HTTPAPITest bool
+
+	// Xiaohongshu OAuth & sync CLI options
+	XHSAuthCode string
+	SyncTarget  string
+	SyncMode    string
+	SyncFrom    string
+	SyncTo      string
+	SyncSeller  string
 }
 
 // IsTestBinary reports whether the current process is a go test binary
@@ -39,6 +47,12 @@ func LoadFlag() {
 	flag.BoolVar(&Flag.Migration, "migration", false, "run migration script")
 	flag.BoolVar(&Flag.Sync, "sync", false, "sync data in database")
 	flag.BoolVar(&Flag.HTTPAPITest, "httpTest", false, "run HTTP API integration test")
+	flag.StringVar(&Flag.XHSAuthCode, "xhs-auth-code", "", "exchange Xiaohongshu OAuth2 authorization code for tokens")
+	flag.StringVar(&Flag.SyncTarget, "sync-target", "all", "sync target: all | rate | xhs")
+	flag.StringVar(&Flag.SyncMode, "sync-mode", "inc", "xhs sync mode: inc | backfill | reconcile")
+	flag.StringVar(&Flag.SyncFrom, "sync-from", "", "backfill start date (YYYY-MM-DD or RFC3339)")
+	flag.StringVar(&Flag.SyncTo, "sync-to", "", "backfill end date (YYYY-MM-DD or RFC3339)")
+	flag.StringVar(&Flag.SyncSeller, "sync-seller", "", "optional seller_id filter for xhs sync")
 	if IsTestBinary() {
 		return
 	}

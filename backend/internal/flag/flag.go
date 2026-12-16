@@ -22,6 +22,7 @@ func Setup() {
 	flags.Run(conf.Flag.RstDB, RstDB)
 	flags.Run(conf.Flag.Migration, Migration)
 	flags.Run(conf.Flag.RootAdd, RootAdd)
+	flags.Run(conf.Flag.XHSAuthCode != "", XHSAuthExchange)
 	flags.Run(conf.Flag.Sync, Sync)
 	flags.Run(conf.Flag.HTTPAPITest, HTTPAPITest)
 }
@@ -62,7 +63,25 @@ func RootAdd() {
 
 func Sync() {
 	fmt.Println("sync script")
-	task.Sync()
+	if err := task.Sync(); err != nil {
+		fmt.Printf("sync failed: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func XHSAuthExchange() {
+	fmt.Println("exchanging Xiaohongshu OAuth2 authorization code")
+	rec, err := task.XHSExchangeAuthCode(conf.Flag.XHSAuthCode)
+	if err != nil {
+		fmt.Printf("xhs oauth exchange failed: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Printf("xhs oauth success: seller_id=%s seller_name=%s access_expires=%s refresh_expires=%s\n",
+		rec.SellerID,
+		rec.SellerName,
+		rec.AccessTokenExpiresAt.Format(time.RFC3339),
+		rec.RefreshTokenExpiresAt.Format(time.RFC3339),
+	)
 }
 
 func HTTPAPITest() {

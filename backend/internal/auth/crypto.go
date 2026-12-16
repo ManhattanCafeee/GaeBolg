@@ -20,14 +20,22 @@ func DeriveKey(secret string) []byte {
 	return h[:]
 }
 
-// EncryptClaims serializes claims to JSON and encrypts with AES-256-GCM.
+// EncryptString encrypts a plaintext string with AES-256-GCM.
 // Output format: base64( nonce(12) || ciphertext ).
-func EncryptClaims(claims *CustomClaims, key []byte) (string, error) {
-	plaintext, err := json.Marshal(claims)
+func EncryptString(plaintext string, key []byte) (string, error) {
+	return encryptBytes([]byte(plaintext), key)
+}
+
+// DecryptString decodes and decrypts a base64 AES-256-GCM string back to plaintext.
+func DecryptString(encrypted string, key []byte) (string, error) {
+	b, err := decryptBytes(encrypted, key)
 	if err != nil {
 		return "", err
 	}
+	return string(b), nil
+}
 
+func encryptBytes(plaintext, key []byte) (string, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return "", err
@@ -49,8 +57,7 @@ func EncryptClaims(claims *CustomClaims, key []byte) (string, error) {
 	return base64.RawStdEncoding.EncodeToString(combined), nil
 }
 
-// DecryptClaims decodes and decrypts the base64 payload back into CustomClaims.
-func DecryptClaims(encrypted string, key []byte) (*CustomClaims, error) {
+func decryptBytes(encrypted string, key []byte) ([]byte, error) {
 	combined, err := base64.RawStdEncoding.DecodeString(encrypted)
 	if err != nil {
 		return nil, err
@@ -71,7 +78,22 @@ func DecryptClaims(encrypted string, key []byte) (*CustomClaims, error) {
 	}
 
 	nonce, ciphertext := combined[:nonceLen], combined[nonceLen:]
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
+	return gcm.Open(nil, nonce, ciphertext, nil)
+}
+
+// EncryptClaims serializes claims to JSON and encrypts with AES-256-GCM.
+// Output format: base64( nonce(12) || ciphertext ).
+func EncryptClaims(claims *CustomClaims, key []byte) (string, error) {
+	plaintext, err := json.Marshal(claims)
+	if err != nil {
+		return "", err
+	}
+	return encryptBytes(plaintext, key)
+}
+
+// DecryptClaims decodes and decrypts the base64 payload back into CustomClaims.
+func DecryptClaims(encrypted string, key []byte) (*CustomClaims, error) {
+	plaintext, err := decryptBytes(encrypted, key)
 	if err != nil {
 		return nil, err
 	}

@@ -134,3 +134,23 @@ enabled = true # sign-in rate limiting; must be true in production
 max_attempts = 3
 window_seconds = 100
 block_seconds = 120
+
+
+[xhs]
+enabled = false                                                           # true to enable Xiaohongshu sync jobs
+gateway = "https://ark.xiaohongshu.com/ark/open_api/v3/common_controller" # sandbox: http://ark.sit.xiaohongshu.com/ark/open_api/v3/common_controller
+app_id = "CHANGE_ME"                                                      # CHANGE_ME: Xiaohongshu self-developed App ID
+app_secret = "CHANGE_ME"                                                  # CHANGE_ME: Xiaohongshu self-developed App Secret
+redirect_uri = "https://dev.example.com/xhs/callback"                     # OAuth2 redirect URI registered in XHS console
+token_enc_secret = "CHANGE_ME"                                            # AES-256-GCM key seed for encrypting OAuth tokens at rest
+qps_limit = 5                                                             # max detail/list requests per second per worker
+after_sale_time_unit = "ms"                                               # "ms" or "s" for afterSale.listAfterSaleApi startTime/endTime
+refund_amount_unit = "yuan"                                               # "yuan" or "cent" for afterSale.getAfterSaleDetail refundFee
+revenue_time_basis = "paid_time"                                          # "paid_time" or "order_time"
+service_fee_rate = "0.06"                                                 # estimated XHS platform fee rate (6%)
+
+
+[open_api]
+enabled = false
+timestamp_skew_seconds = 300
+default_rate_limit_rpm = 120

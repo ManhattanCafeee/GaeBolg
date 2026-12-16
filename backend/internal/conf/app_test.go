@@ -92,4 +92,152 @@ func TestCheckPlaceholders(t *testing.T) {
 			t.Fatal("expected empty value to error, got nil")
 		}
 	})
+	t.Run("XHS enabled: placeholder secret errors", func(t *testing.T) {
+		c := realConf()
+		c.XHSEnabled = true
+		c.XHSAppID = "xhs-app-123"
+		c.XHSAppSecret = "CHANGE_ME"
+		c.XHSRedirectURI = "https://real.example.org/callback"
+		c.XHSTokenEncSecret = "real-enc-secret-value"
+		err := c.checkPlaceholders()
+		if err == nil || !strings.Contains(err.Error(), "xhs.app_secret") {
+			t.Fatalf("expected xhs.app_secret placeholder error, got: %v", err)
+		}
+	})
+	t.Run("XHS enabled: example.com redirect_uri errors", func(t *testing.T) {
+		c := realConf()
+		c.XHSEnabled = true
+		c.XHSAppID = "xhs-app-123"
+		c.XHSAppSecret = "real-secret"
+		c.XHSRedirectURI = "https://dev.example.com/xhs/callback"
+		c.XHSTokenEncSecret = "real-enc-secret-value"
+		err := c.checkPlaceholders()
+		if err == nil || !strings.Contains(err.Error(), "xhs.redirect_uri") {
+			t.Fatalf("expected xhs.redirect_uri placeholder error, got: %v", err)
+		}
+	})
+	t.Run("XHS enabled: whitespace-only token_enc_secret errors", func(t *testing.T) {
+		c := realConf()
+		c.XHSEnabled = true
+		c.XHSAppID = "xhs-app-123"
+		c.XHSAppSecret = "real-secret"
+		c.XHSRedirectURI = "https://real.example.org/callback"
+		c.XHSTokenEncSecret = "   \t  "
+		err := c.checkPlaceholders()
+		if err == nil || !strings.Contains(err.Error(), "xhs.token_enc_secret") {
+			t.Fatalf("expected xhs.token_enc_secret whitespace error, got: %v", err)
+		}
+	})
+	t.Run("XHS disabled: placeholder secret passes", func(t *testing.T) {
+		c := realConf()
+		c.XHSEnabled = false
+		c.XHSAppID = "CHANGE_ME"
+		c.XHSAppSecret = "CHANGE_ME"
+		c.XHSRedirectURI = "https://dev.example.com/xhs/callback"
+		c.XHSTokenEncSecret = "CHANGE_ME"
+		if err := c.checkPlaceholders(); err != nil {
+			t.Fatalf("XHS disabled should skip detection, got: %v", err)
+		}
+	})
+}
+
+func TestEffectiveXHSTokenEncSecret(t *testing.T) {
+	t.Run("real secret returned in both debug and prod", func(t *testing.T) {
+		for _, dbg := range []bool{true, false} {
+			c := &AppConf{Debug: dbg, JwtRoot: "jwt-root-key", XHSTokenEncSecret: "  my-enc-key  "}
+			got, err := c.EffectiveXHSTokenEncSecret()
+			if err != nil || got != "my-enc-key" {
+				t.Fatalf("debug=%v: got (%q, %v), want (my-enc-key, nil)", dbg, got, err)
+			}
+		}
+	})
+	t.Run("dev mode falls back to JwtRoot when empty or placeholder", func(t *testing.T) {
+		for _, raw := range []string{"", "   ", "CHANGE_ME", "changeme"} {
+			c := &AppConf{Debug: true, JwtRoot: "dev-jwt-root", XHSTokenEncSecret: raw}
+			got, err := c.EffectiveXHSTokenEncSecret()
+			if err != nil || got != "dev-jwt-root" {
+				t.Fatalf("raw=%q: got (%q, %v), want (dev-jwt-root, nil)", raw, got, err)
+			}
+		}
+	})
+	t.Run("prod mode rejects empty, whitespace, or placeholder without falling back", func(t *testing.T) {
+		for _, raw := range []string{"", "   ", "CHANGE_ME", "changeme"} {
+			c := &AppConf{Debug: false, JwtRoot: "prod-jwt-root", XHSTokenEncSecret: raw}
+			if got, err := c.EffectiveXHSTokenEncSecret(); err == nil {
+				t.Fatalf("raw=%q: expected error in prod mode, got %q", raw, got)
+			}
+		}
+	})
+}
+
+func TestValidateXHSConfig(t *testing.T) {
+	c := &AppConf{XHSEnabled: false}
+	if err := c.ValidateXHSConfig(); err != nil {
+		t.Fatalf("disabled XHS config should pass, got: %v", err)
+	}
+
+	valid := func() *AppConf {
+		return &AppConf{
+			Debug:                false,
+			XHSEnabled:           true,
+			XHSGateway:           "https://ark.xiaohongshu.com/ark/open_api/v3/common_controller",
+			XHSAppID:             "app1",
+			XHSAppSecret:         "sec1",
+			XHSRedirectURI:       "https://app.example.org/xhs/callback",
+			XHSTokenEncSecret:    "real-enc-secret",
+			XHSAfterSaleTimeUnit: "ms",
+			XHSRefundAmountUnit:  "yuan",
+			XHSRevenueTimeBasis:  "paid_time",
+			XHSServiceFeeRate:    "0.06",
+		}
+	}
+	if err := valid().ValidateXHSConfig(); err != nil {
+		t.Fatalf("valid XHS config should pass, got: %v", err)
+	}
+
+	cases := []struct {
+		name string
+		mut  func(*AppConf)
+	}{
+		{"missing gateway", func(a *AppConf) { a.XHSGateway = "  " }},
+		{"missing app_id", func(a *AppConf) { a.XHSAppID = "" }},
+		{"missing app_secret", func(a *AppConf) { a.XHSAppSecret = "" }},
+		{"missing redirect_uri", func(a *AppConf) { a.XHSRedirectURI = "" }},
+		{"placeholder token_enc_secret in prod", func(a *AppConf) { a.XHSTokenEncSecret = "CHANGE_ME" }},
+		{"invalid after_sale_time_unit", func(a *AppConf) { a.XHSAfterSaleTimeUnit = "m" }},
+		{"invalid refund_amount_unit", func(a *AppConf) { a.XHSRefundAmountUnit = "invalid" }},
+		{"invalid revenue_time_basis", func(a *AppConf) { a.XHSRevenueTimeBasis = "created_at" }},
+		{"non-numeric service_fee_rate", func(a *AppConf) { a.XHSServiceFeeRate = "abc" }},
+		{"negative service_fee_rate", func(a *AppConf) { a.XHSServiceFeeRate = "-0.01" }},
+		{"service_fee_rate > 1", func(a *AppConf) { a.XHSServiceFeeRate = "1.5" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := valid()
+			tc.mut(cfg)
+			if err := cfg.ValidateXHSConfig(); err == nil {
+				t.Fatalf("%s: expected error, got nil", tc.name)
+			}
+		})
+	}
+}
+
+func TestValidateOpenAPIConfig(t *testing.T) {
+	c := &AppConf{OpenAPIEnabled: false}
+	if err := c.ValidateOpenAPIConfig(); err != nil {
+		t.Fatalf("disabled OpenAPI config should pass, got: %v", err)
+	}
+	c = &AppConf{OpenAPIEnabled: true, OpenAPITimestampSkewSeconds: 300, OpenAPIDefaultRateLimitRPM: 120}
+	if err := c.ValidateOpenAPIConfig(); err != nil {
+		t.Fatalf("valid OpenAPI config should pass, got: %v", err)
+	}
+	c.OpenAPITimestampSkewSeconds = 0
+	if err := c.ValidateOpenAPIConfig(); err == nil {
+		t.Fatal("expected error for timestamp_skew_seconds <= 0")
+	}
+	c.OpenAPITimestampSkewSeconds = 300
+	c.OpenAPIDefaultRateLimitRPM = -1
+	if err := c.ValidateOpenAPIConfig(); err == nil {
+		t.Fatal("expected error for default_rate_limit_rpm <= 0")
+	}
 }

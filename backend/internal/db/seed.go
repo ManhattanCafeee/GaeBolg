@@ -67,6 +67,19 @@ func seedPermDefs() []seedPermDef {
 		// media
 		{Name: "Upload Media", Slug: "media.upload", Group: "media", Description: "Upload images and videos"},
 		{Name: "Manage Media", Slug: "media.manage", Group: "media", Description: "View and delete media files"},
+
+		// xhs
+		{Name: "View Xiaohongshu Apps", Slug: "xhs.view", Group: "xhs", Description: "View Xiaohongshu shops and sync checkpoints"},
+		{Name: "Manage Xiaohongshu OAuth", Slug: "xhs.manage", Group: "xhs", Description: "Authorize and refresh Xiaohongshu shop tokens"},
+		{Name: "Trigger Xiaohongshu Sync", Slug: "xhs.sync", Group: "xhs", Description: "Trigger manual sync backfill and DWS rebuild"},
+
+		// revenue_cfg
+		{Name: "View Revenue Config", Slug: "revenue_cfg.view", Group: "revenue_cfg", Description: "View SKU mappings, refund reasons, and monthly targets"},
+		{Name: "Manage Revenue Config", Slug: "revenue_cfg.manage", Group: "revenue_cfg", Description: "Maintain SKU mappings, refund reasons, and monthly targets"},
+
+		// open_client
+		{Name: "View Open API Clients", Slug: "open_client.view", Group: "open_client", Description: "View external Open API client credentials"},
+		{Name: "Manage Open API Clients", Slug: "open_client.manage", Group: "open_client", Description: "Create, rotate, and disable external Open API clients"},
 	}
 }
 
@@ -87,6 +100,9 @@ func SeedRoles(tx *gorm.DB) {
 				"role.view", "role.create", "role.update", "role.delete", "ipban.view", "ipban.manage",
 				"store.view", "store.create", "store.update", "store.delete", "store.status",
 				"media.upload", "media.manage",
+				"xhs.view", "xhs.manage", "xhs.sync",
+				"revenue_cfg.view", "revenue_cfg.manage",
+				"open_client.view", "open_client.manage",
 			},
 		},
 	}
