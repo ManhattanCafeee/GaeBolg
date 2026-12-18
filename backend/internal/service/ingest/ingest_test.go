@@ -129,7 +129,7 @@ func TestNormalizeOrderAndRefundRules(t *testing.T) {
 		RefundTime:            applyTime.Add(10 * time.Minute).UnixMilli(),
 		UpdatedAt:             applyTime.Add(10 * time.Minute).UnixMilli(),
 		RefundFee:             json.Number("69.50"), // 59.50 goods + 10.00 shipping
-		ReturnExpressRefunded: "true",
+		ReturnExpressRefunded: true,
 		Skus: []xhs.AfterSaleSku{
 			{
 				ItemID:        "ITEM-1",
@@ -192,6 +192,165 @@ func TestNormalizeOrderAndRefundRules(t *testing.T) {
 	}
 	if ClassifyDelayBand(nil, &t15m) != -1 {
 		t.Fatal("missing payTime must map to -1")
+	}
+}
+
+func TestNormalizeXHSOrderLivePayloadFallbacks(t *testing.T) {
+	created := time.Date(2026, 12, 11, 9, 0, 0, 0, shanghai)
+	paid := created.Add(5 * time.Minute)
+	detail := &xhs.GetOrderDetailResp{
+		OrderID:               "O-LIVE-1001",
+		OrderType:             xhs.PackageTypeFullPresale,
+		OrderStatus:           5,
+		OrderAfterSalesStatus: 2,
+		CreatedTime:           created.UnixMilli(),
+		PaidTime:              paid.UnixMilli(),
+		TotalPayAmount:        27000,
+		TotalShippingFree:     0,
+		SkuList: []xhs.OrderSkuGroup{
+			{
+				SkuID:           "GROUP-SKU-1",
+				ItemID:          "GROUP-ITEM-1",
+				Quantity:        4,
+				TotalPaidAmount: 18000,
+				SkuDetailList: []xhs.OrderSkuDetail{
+					{
+						ItemID:           "ITEM-LIVE-1",
+						ItemName:         "Live Product Name",
+						SCSkuCode:        "SC-CODE-1",
+						SkuID:            "SKU-ID-1",
+						PricePerSku:      5000,
+						PaidAmountPerSku: 4500,
+					},
+				},
+			},
+			{
+				SkuID:           "GROUP-SKU-2",
+				ItemID:          "GROUP-ITEM-2",
+				ItemName:        "Group Only Item",
+				SkuName:         "Group SKU Name",
+				Quantity:        2,
+				TotalPaidAmount: 9000,
+			},
+		},
+	}
+
+	got := NormalizeXHSOrder("seller-1", detail, nil, NormalizerConfig{})
+	o := got.Order
+	if o.ExtOrderID != "O-LIVE-1001" {
+		t.Fatalf("ExtOrderID = %q, want O-LIVE-1001", o.ExtOrderID)
+	}
+	if o.PackageType != xhs.PackageTypeFullPresale || o.Module != ModuleXHSPresale {
+		t.Fatalf("PackageType/Module = %d/%q, want %d/%q", o.PackageType, o.Module, xhs.PackageTypeFullPresale, ModuleXHSPresale)
+	}
+	if o.OrderStatus != 5 || o.AfterSaleStatus != 2 {
+		t.Fatalf("OrderStatus/AfterSaleStatus = %d/%d, want 5/2", o.OrderStatus, o.AfterSaleStatus)
+	}
+	if len(o.Items) != 2 {
+		t.Fatalf("len(Items) = %d, want 2: %+v", len(o.Items), o.Items)
+	}
+
+	first := o.Items[0]
+	if first.ExtOrderID != "O-LIVE-1001" || first.ExtItemID != "ITEM-LIVE-1" || first.ExtSkuCode != "SC-CODE-1" {
+		t.Fatalf("unexpected first item keys: %+v", first)
+	}
+	if first.ProductName != "Live Product Name" {
+		t.Fatalf("first ProductName = %q, want Live Product Name", first.ProductName)
+	}
+	if first.Quantity != 4 {
+		t.Fatalf("first Quantity = %d, want 4 (group fallback)", first.Quantity)
+	}
+	if !first.UnitPrice.Equal(decimal.RequireFromString("50")) {
+		t.Fatalf("first UnitPrice = %s, want 50", first.UnitPrice)
+	}
+	if !first.PaidAmount.Equal(decimal.RequireFromString("180")) {
+		t.Fatalf("first PaidAmount = %s, want 180", first.PaidAmount)
+	}
+
+	second := o.Items[1]
+	if second.ExtOrderID != "O-LIVE-1001" || second.ExtItemID != "GROUP-ITEM-2" || second.ExtSkuCode != "GROUP-SKU-2" {
+		t.Fatalf("unexpected second item keys: %+v", second)
+	}
+	if second.ProductName != "Group SKU Name" {
+		t.Fatalf("second ProductName = %q, want Group SKU Name", second.ProductName)
+	}
+	if second.Quantity != 2 {
+		t.Fatalf("second Quantity = %d, want 2", second.Quantity)
+	}
+	if !second.UnitPrice.Equal(decimal.RequireFromString("45")) {
+		t.Fatalf("second UnitPrice = %s, want 45", second.UnitPrice)
+	}
+	if !second.PaidAmount.Equal(decimal.RequireFromString("90")) {
+		t.Fatalf("second PaidAmount = %s, want 90", second.PaidAmount)
+	}
+}
+
+func TestFetchOrderIDsSupportsOrderIDFallback(t *testing.T) {
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+			return
+		}
+		if body["method"] != xhs.MethodOrderGetList {
+			t.Errorf("unexpected method %v", body["method"])
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error_code": 0,
+			"success":    true,
+			"data": map[string]any{
+				"total":     5,
+				"pageNo":    1,
+				"pageSize":  100,
+				"maxPageNo": 1,
+				"orderList": []map[string]any{
+					{"packageId": "P1"},
+					{"orderId": "O2"},
+					{"orderId": "O2"},
+					{"packageId": "", "orderId": "O3"},
+					{"packageId": "", "orderId": ""},
+				},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	client := xhs.NewClient(xhs.Config{
+		Gateway:   srv.URL,
+		AppID:     "app",
+		AppSecret: "sec",
+		QPSLimit:  -1,
+		NowFunc:   func() time.Time { return now },
+	})
+	tokMgr := xhs.NewTokenManager(client, &staticTokenStore{
+		rec: &xhs.TokenRecord{
+			SellerID:              "seller-1",
+			AccessToken:           "tok-ok",
+			AccessTokenExpiresAt:  now.Add(24 * time.Hour),
+			RefreshToken:          "rt-ok",
+			RefreshTokenExpiresAt: now.Add(14 * 24 * time.Hour),
+			Status:                "active",
+		},
+	}, nil)
+	conn := NewXHSConnector(client, tokMgr, NormalizerConfig{RefundAmountUnit: xhs.AmountUnitYuan})
+
+	ids, hitCap, err := conn.FetchOrderIDs(context.Background(), "seller-1", now, now.Add(20*time.Minute), SyncModeIncremental)
+	if err != nil {
+		t.Fatalf("FetchOrderIDs error = %v", err)
+	}
+	if hitCap {
+		t.Fatal("hitCap = true, want false")
+	}
+	want := []string{"P1", "O2", "O3"}
+	if len(ids) != len(want) {
+		t.Fatalf("ids = %v, want %v", ids, want)
+	}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Fatalf("ids = %v, want %v", ids, want)
+		}
 	}
 }
 

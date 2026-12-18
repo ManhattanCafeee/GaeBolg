@@ -58,7 +58,7 @@ func (c *XHSConnector) withToken(ctx context.Context, sellerID string, fn func(a
 	return err
 }
 
-// FetchOrderIDs pulls all packageIds in [start, end] using reverse pagination (maxPageNo -> 1)
+// FetchOrderIDs pulls all package/order IDs in [start, end] using reverse pagination (maxPageNo -> 1)
 // to prevent pagination drift when orders are updated concurrently.
 func (c *XHSConnector) FetchOrderIDs(ctx context.Context, sellerID string, start, end time.Time, mode SyncMode) ([]string, bool, error) {
 	timeType := int(mode)
@@ -98,14 +98,18 @@ func (c *XHSConnector) FetchOrderIDs(ctx context.Context, sellerID string, start
 	var ids []string
 	appendOrders := func(list []xhs.OrderSummary) {
 		for _, o := range list {
-			if o.PackageID == "" {
+			id := o.PackageID
+			if id == "" {
+				id = o.OrderID
+			}
+			if id == "" {
 				continue
 			}
-			if _, ok := seen[o.PackageID]; ok {
+			if _, ok := seen[id]; ok {
 				continue
 			}
-			seen[o.PackageID] = struct{}{}
-			ids = append(ids, o.PackageID)
+			seen[id] = struct{}{}
+			ids = append(ids, id)
 		}
 	}
 

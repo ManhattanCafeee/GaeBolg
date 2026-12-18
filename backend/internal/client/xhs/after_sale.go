@@ -53,6 +53,65 @@ func (f *FlexInt) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// FlexString unmarshals JSON fields that Xiaohongshu may serialize as either string or number (or null).
+type FlexString string
+
+func (s *FlexString) UnmarshalJSON(data []byte) error {
+	raw := strings.TrimSpace(string(data))
+	if raw == "" || raw == "null" {
+		*s = ""
+		return nil
+	}
+	if strings.HasPrefix(raw, `"`) && strings.HasSuffix(raw, `"`) {
+		var v string
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		*s = FlexString(v)
+		return nil
+	}
+	var num json.Number
+	if err := json.Unmarshal(data, &num); err != nil {
+		return fmt.Errorf("FlexString parse %s: %w", raw, err)
+	}
+	*s = FlexString(num.String())
+	return nil
+}
+
+// FlexBool unmarshals JSON booleans that Xiaohongshu may serialize as bool, number, or string.
+type FlexBool bool
+
+func (f *FlexBool) UnmarshalJSON(data []byte) error {
+	raw := strings.TrimSpace(string(data))
+	if raw == "" || raw == "null" {
+		*f = false
+		return nil
+	}
+	quoted := false
+	if strings.HasPrefix(raw, `"`) && strings.HasSuffix(raw, `"`) {
+		var v string
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		raw = strings.TrimSpace(v)
+		quoted = true
+	}
+	switch strings.ToLower(raw) {
+	case "true", "1", "yes":
+		*f = true
+	case "", "null", "false", "0", "no":
+		*f = false
+	default:
+		if quoted {
+			// Preserve the prior normalizer tolerance for arbitrary string values.
+			*f = false
+			return nil
+		}
+		return fmt.Errorf("FlexBool parse %s: invalid boolean", raw)
+	}
+	return nil
+}
+
 // ListAfterSaleReq defines query parameters for afterSale.listAfterSaleApi.
 type ListAfterSaleReq struct {
 	StartTime  time.Time
@@ -69,7 +128,7 @@ type ListAfterSaleReq struct {
 type AfterSaleSummary struct {
 	ReturnsID            string      `json:"returnsId"`
 	ReturnType           FlexInt     `json:"returnType"`
-	ReasonID             string      `json:"reasonId"`
+	ReasonID             FlexString  `json:"reasonId"`
 	Reason               string      `json:"reason"`
 	Status               int         `json:"status"`
 	SubStatus            int         `json:"subStatus"`
@@ -141,7 +200,7 @@ type AfterSaleSku struct {
 type AfterSaleDetailResp struct {
 	ReturnsID               string         `json:"returnsId"`
 	ReturnType              FlexInt        `json:"returnType"`
-	ReasonID                string         `json:"reasonId"`
+	ReasonID                FlexString     `json:"reasonId"`
 	Reason                  string         `json:"reason"`
 	Status                  int            `json:"status"`
 	SubStatus               int            `json:"subStatus"`
@@ -157,7 +216,7 @@ type AfterSaleDetailResp struct {
 	ExpectRefundFee         json.Number    `json:"expectRefundFee"`
 	ExpectedRefundAmount    json.Number    `json:"expectedRefundAmount"`
 	ReturnExpressRefundable bool           `json:"returnExpressRefundable"`
-	ReturnExpressRefunded   string         `json:"returnExpressRefunded"`
+	ReturnExpressRefunded   FlexBool       `json:"returnExpressRefunded"`
 	Skus                    []AfterSaleSku `json:"skus"`
 }
 

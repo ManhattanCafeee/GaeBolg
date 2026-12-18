@@ -160,3 +160,79 @@ func TestAfterSaleQuirksHaxNextTimeUnitAndJsonNumber(t *testing.T) {
 		t.Fatal("expected non-empty raw JSON")
 	}
 }
+
+func TestAfterSaleFlexFieldDecoding(t *testing.T) {
+	t.Run("detail accepts empty-string returnExpressRefunded and numeric reasonId", func(t *testing.T) {
+		var got AfterSaleDetailResp
+		if err := json.Unmarshal([]byte(`{"returnsId":"R1","reasonId":101,"returnExpressRefunded":""}`), &got); err != nil {
+			t.Fatalf("unmarshal after-sale detail: %v", err)
+		}
+		if string(got.ReasonID) != "101" {
+			t.Fatalf("ReasonID = %q, want 101", got.ReasonID)
+		}
+		if bool(got.ReturnExpressRefunded) {
+			t.Fatal("ReturnExpressRefunded = true, want false")
+		}
+	})
+
+	t.Run("FlexBool accepts supported representations", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			input string
+			want  bool
+		}{
+			{name: "bool true", input: `true`, want: true},
+			{name: "bool false", input: `false`, want: false},
+			{name: "number one", input: `1`, want: true},
+			{name: "number zero", input: `0`, want: false},
+			{name: "string true", input: `"true"`, want: true},
+			{name: "string with spaces", input: `" TRUE "`, want: true},
+			{name: "string yes", input: `"yes"`, want: true},
+			{name: "string one", input: `"1"`, want: true},
+			{name: "string false", input: `"false"`, want: false},
+			{name: "string no", input: `"no"`, want: false},
+			{name: "string zero", input: `"0"`, want: false},
+			{name: "empty string", input: `""`, want: false},
+			{name: "whitespace string", input: `"   "`, want: false},
+			{name: "quoted null", input: `"null"`, want: false},
+			{name: "unknown string", input: `"maybe"`, want: false},
+			{name: "null", input: `null`, want: false},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				var got FlexBool
+				if err := json.Unmarshal([]byte(tc.input), &got); err != nil {
+					t.Fatalf("unmarshal %s: %v", tc.input, err)
+				}
+				if bool(got) != tc.want {
+					t.Fatalf("FlexBool(%s) = %v, want %v", tc.input, bool(got), tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("FlexString accepts quoted strings and numbers", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			input string
+			want  string
+		}{
+			{name: "string", input: `"R-QUAL"`, want: "R-QUAL"},
+			{name: "number", input: `101`, want: "101"},
+			{name: "decimal", input: `101.5`, want: "101.5"},
+			{name: "empty string", input: `""`, want: ""},
+			{name: "null", input: `null`, want: ""},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				var got FlexString
+				if err := json.Unmarshal([]byte(tc.input), &got); err != nil {
+					t.Fatalf("unmarshal %s: %v", tc.input, err)
+				}
+				if string(got) != tc.want {
+					t.Fatalf("FlexString(%s) = %q, want %q", tc.input, string(got), tc.want)
+				}
+			})
+		}
+	})
+}

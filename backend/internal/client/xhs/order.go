@@ -44,6 +44,7 @@ type GetOrderListReq struct {
 // OrderSummary represents a summary order entry returned by order.getOrderList.
 type OrderSummary struct {
 	PackageID               string `json:"packageId"`
+	OrderID                 string `json:"orderId"`
 	OriginalPackageID       string `json:"originalPackageId"`
 	PackageType             int    `json:"packageType"`
 	PackageStatus           int    `json:"packageStatus"`
@@ -98,6 +99,9 @@ type OrderSkuDetail struct {
 	ErpCode                string `json:"erpCode"`
 	Barcode                string `json:"barcode"`
 	SkuCode                string `json:"skuCode"`
+	SCSkuCode              string `json:"scSkuCode"`
+	SkuID                  string `json:"skuId"`
+	SkuName                string `json:"skuName"`
 	Quantity               int    `json:"quantity"`
 	RegisterName           string `json:"registerName"`
 	ItemName               string `json:"itemName"`
@@ -126,14 +130,30 @@ type OrderItemDetail struct {
 	ItemTag               int              `json:"itemTag"`               // 1=gift, 0=normal
 }
 
+// OrderSkuGroup models an element of skuList in the live order.getOrderDetail payload.
+type OrderSkuGroup struct {
+	SkuID           string           `json:"skuId"`
+	ItemID          string           `json:"itemId"`
+	ItemName        string           `json:"itemName"`
+	SkuName         string           `json:"skuName"`
+	Quantity        int              `json:"skuQuantity"`
+	TotalPaidAmount int64            `json:"totalPaidAmount"`
+	SkuDetailList   []OrderSkuDetail `json:"skuDetailList"`
+}
+
 // GetOrderDetailResp maps the response data of order.getOrderDetail.
 // Timestamps are in milliseconds; totalPayAmount & totalShippingFree are in cents.
+// The live API returns orderId/orderStatus/orderAfterSalesStatus/skuList while the schema documents packageId/packageStatus/packageAfterSalesStatus/itemList; both are accepted.
 type GetOrderDetailResp struct {
 	PackageID               string            `json:"packageId"`
+	OrderID                 string            `json:"orderId"`
 	OriginalPackageID       string            `json:"originalPackageId"`
+	OrderType               int               `json:"orderType"`
 	PackageType             int               `json:"packageType"`
 	PackageStatus           int               `json:"packageStatus"`
+	OrderStatus             int               `json:"orderStatus"`
 	PackageAfterSalesStatus int               `json:"packageAfterSalesStatus"`
+	OrderAfterSalesStatus   int               `json:"orderAfterSalesStatus"`
 	CancelStatus            int               `json:"cancelStatus"`
 	CreatedTime             int64             `json:"createdTime"`       // ms
 	PaidTime                int64             `json:"paidTime"`          // ms
@@ -145,6 +165,7 @@ type GetOrderDetailResp struct {
 	TotalShippingFree       int64             `json:"totalShippingFree"` // cents
 	Unpack                  bool              `json:"unpack"`
 	ItemList                []OrderItemDetail `json:"itemList"`
+	SkuList                 []OrderSkuGroup   `json:"skuList"`
 }
 
 // ValidateTimeWindow checks Xiaohongshu's strict window caps before issuing an HTTP request.
