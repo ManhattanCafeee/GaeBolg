@@ -191,6 +191,10 @@ func (s *Syncer) runRangeBiz(
 			s.saveFailedCheckpoint(ctx, channel, sellerID, bizType, lastCursor, totalSynced, err)
 			return totalSynced, err
 		}
+		log.Printf("[ingest][%s] %s seller=%s window=%s..%s fetched_ids=%d",
+			channel, bizType, sellerID,
+			win.Start.In(shanghai).Format("2006-01-02 15:04:05"),
+			win.End.In(shanghai).Format("2006-01-02 15:04:05"), len(ids))
 
 		for _, id := range ids {
 			if isOrder {
@@ -264,6 +268,7 @@ func (s *Syncer) persistOrder(ctx context.Context, order *NormalizedOrder, dates
 	if err := s.repo.UpsertOrderWithItems(ctx, order); err != nil {
 		return fmt.Errorf("upsert order %s: %w", order.ExtOrderID, err)
 	}
+	logNormalizedOrder(order)
 	recordOrderDates(dates, order)
 
 	// Recompute draw-module is_repurchase across all sibling orders of affected buyer(s) so out-of-order backfills
@@ -357,8 +362,57 @@ func (s *Syncer) syncRefundByID(ctx context.Context, sellerID, extRefundID strin
 	if err := s.repo.UpsertRefundWithItems(ctx, r); err != nil {
 		return fmt.Errorf("upsert refund %s: %w", extRefundID, err)
 	}
+	logNormalizedRefund(r)
 	recordRefundDates(dates, r)
 	return nil
+}
+
+func logNormalizedOrder(o *NormalizedOrder) {
+	if o == nil {
+		return
+	}
+	payTime := "-"
+	if o.PayTime != nil {
+		payTime = o.PayTime.In(shanghai).Format("2006-01-02 15:04:05")
+	}
+	firstItem, firstQty, firstSKU := "-", 0, ""
+	if len(o.Items) > 0 {
+		it := o.Items[0]
+		firstItem = truncateLogText(it.ProductName, 40)
+		firstQty = it.Quantity
+		firstSKU = it.ExtSkuCode
+	}
+	log.Printf("[ingest][%s] order seller=%s order_id=%s status=%d after_sale=%d module=%s order_time=%s pay_time=%s paid=%t goods=%s shipping=%s total=%s items=%d first_item=%q qty=%d sku=%s",
+		o.Channel, o.SellerID, o.ExtOrderID, o.OrderStatus, o.AfterSaleStatus, o.Module,
+		o.OrderTime.In(shanghai).Format("2006-01-02 15:04:05"), payTime, o.IsPaid,
+		o.GoodsAmount.StringFixed(2), o.ShippingFee.StringFixed(2), o.TotalPayAmount.StringFixed(2),
+		len(o.Items), firstItem, firstQty, firstSKU)
+}
+
+func logNormalizedRefund(r *NormalizedRefund) {
+	if r == nil {
+		return
+	}
+	refundTime := "-"
+	if r.RefundFinishTime != nil {
+		refundTime = r.RefundFinishTime.In(shanghai).Format("2006-01-02 15:04:05")
+	}
+	firstItem := "-"
+	if len(r.Items) > 0 {
+		firstItem = truncateLogText(r.Items[0].ProductName, 40)
+	}
+	log.Printf("[ingest][%s] refund seller=%s refund_id=%s order_id=%s status=%d refund_status=%d refunded=%t refund_time=%s goods_amount=%s reason=%s(%s) std_reason=%s items=%d first_item=%q",
+		r.Channel, r.SellerID, r.ExtRefundID, r.ExtOrderID, r.AfterSaleStatus, r.RefundStatus, r.IsRefunded,
+		refundTime, r.RefundGoodsAmount.StringFixed(2), r.ExtReasonText, r.ExtReasonID, r.StdReason,
+		len(r.Items), firstItem)
+}
+
+func truncateLogText(s string, max int) string {
+	runes := []rune(s)
+	if len(runes) <= max {
+		return s
+	}
+	return string(runes[:max]) + "..."
 }
 
 func recordDate(dst map[string]struct{}, t time.Time) {
