@@ -8,6 +8,7 @@
 [app]
 name = "Web_Repo.Feat_ManhattanCafeee"
 port = "8000"
+listen_network = "tcp4" # "tcp4" (IPv4 only), "tcp" (IPv4+IPv6 dual-stack for IPv6 preview), or "tcp6"
 debug = true
 
 # nginx = true            # enable when deployed behind a reverse proxy
@@ -171,3 +172,12 @@ refund_detail_path = ""                        # optional single-refund endpoint
 amount_unit = "yuan"                           # "yuan" or "cent"
 qps_limit = 10                                 # max requests per second
 timeout_seconds = 15                           # HTTP request timeout in seconds
+
+
+[dashboard]
+enabled = false            # true to enable Go SSR analytics dashboard
+path_prefix = "/dashboard" # mount path (e.g. /dashboard or /preview-<random>)
+auth_mode = "none"         # "none" (debug/preview only) | "token" | "jwt"
+preview_token = ""         # required when auth_mode = "token" (pass via ?token=... or X-Dashboard-Token)
+cache_ttl_seconds = 60     # Redis cache TTL for dashboard queries (0 = disabled)
+frame_ancestors = ""       # optional CSP frame-ancestors value for future iframe embedding

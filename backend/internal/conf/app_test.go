@@ -383,3 +383,107 @@ func TestValidatePrivateSiteConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateListenConfig(t *testing.T) {
+	for _, net := range []string{"", "tcp", "tcp4", "tcp6", "TCP"} {
+		if err := (&AppConf{ListenNetwork: net}).ValidateListenConfig(); err != nil {
+			t.Fatalf("expected listen_network=%q to pass, got: %v", net, err)
+		}
+	}
+	for _, bad := range []string{"udp", "unix", "ipv6"} {
+		if err := (&AppConf{ListenNetwork: bad}).ValidateListenConfig(); err == nil {
+			t.Fatalf("expected listen_network=%q to fail, got nil", bad)
+		}
+	}
+}
+
+func TestValidateDashboardConfig(t *testing.T) {
+	if err := (&AppConf{DashboardEnabled: false}).ValidateDashboardConfig(); err != nil {
+		t.Fatalf("disabled dashboard should pass, got: %v", err)
+	}
+	if got := NormalizeDashboardPathPrefix("preview-abc/"); got != "/preview-abc" {
+		t.Fatalf("NormalizeDashboardPathPrefix=%q, want /preview-abc", got)
+	}
+	// Debug preview with auth_mode=none passes
+	if err := (&AppConf{
+		Debug:                    true,
+		DashboardEnabled:         true,
+		DashboardPathPrefix:      "/dashboard",
+		DashboardAuthMode:        "none",
+		DashboardCacheTTLSeconds: 60,
+	}).ValidateDashboardConfig(); err != nil {
+		t.Fatalf("debug preview dashboard should pass, got: %v", err)
+	}
+	// Production with auth_mode=none fails
+	if err := (&AppConf{
+		Debug:               false,
+		DashboardEnabled:    true,
+		DashboardPathPrefix: "/dashboard",
+		DashboardAuthMode:   "none",
+	}).ValidateDashboardConfig(); err == nil {
+		t.Fatalf("production auth_mode=none should fail, got nil")
+	}
+	// Production with auth_mode=token and real token passes
+	prodToken := realConf()
+	prodToken.DashboardEnabled = true
+	prodToken.DashboardPathPrefix = "/dashboard"
+	prodToken.DashboardAuthMode = "token"
+	prodToken.DashboardPreviewToken = "real-preview-secret-7788"
+	if err := prodToken.ValidateDashboardConfig(); err != nil {
+		t.Fatalf("production token dashboard should pass, got: %v", err)
+	}
+	if err := prodToken.checkPlaceholders(); err != nil {
+		t.Fatalf("production token checkPlaceholders should pass, got: %v", err)
+	}
+	// Production placeholder preview_token fails both ValidateDashboardConfig and checkPlaceholders
+	prodToken.DashboardPreviewToken = "CHANGE_ME"
+	if err := prodToken.ValidateDashboardConfig(); err == nil {
+		t.Fatalf("placeholder preview_token should fail validation")
+	}
+	if err := prodToken.checkPlaceholders(); err == nil {
+		t.Fatalf("placeholder preview_token should fail checkPlaceholders")
+	}
+	// Valid custom nested/literal prefixes pass
+	for _, okPrefix := range []string{"/dashboard", "/preview-x9a2", "/analytics/v1.0_beta"} {
+		if err := (&AppConf{
+			Debug:               true,
+			DashboardEnabled:    true,
+			DashboardPathPrefix: okPrefix,
+			DashboardAuthMode:   "none",
+		}).ValidateDashboardConfig(); err != nil {
+			t.Fatalf("expected prefix %q to pass, got: %v", okPrefix, err)
+		}
+	}
+	// Reserved prefixes (case-insensitive), route metacharacters, bad auth_mode, negative TTL, invalid CSP fail
+	badCases := []struct {
+		name string
+		cfg  *AppConf
+	}{
+		{"root prefix", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/", DashboardAuthMode: "none"}},
+		{"conflicts /api", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/api/v1", DashboardAuthMode: "none"}},
+		{"conflicts /API uppercase", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/API", DashboardAuthMode: "none"}},
+		{"conflicts /Api/v1 mixed case", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/Api/v1", DashboardAuthMode: "none"}},
+		{"conflicts /root", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/root", DashboardAuthMode: "none"}},
+		{"conflicts /ROOT uppercase", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/ROOT/sub", DashboardAuthMode: "none"}},
+		{"conflicts /open", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/open/dash", DashboardAuthMode: "none"}},
+		{"conflicts /docs", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/docs", DashboardAuthMode: "none"}},
+		{"conflicts /MEDIA uppercase", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/MEDIA", DashboardAuthMode: "none"}},
+		{"wildcard /api*", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/api*", DashboardAuthMode: "none"}},
+		{"wildcard /dash/*", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/dash/*", DashboardAuthMode: "none"}},
+		{"param /dash/:id", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/dash/:id", DashboardAuthMode: "none"}},
+		{"plus /dash+", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/dash+", DashboardAuthMode: "none"}},
+		{"empty segment //", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/dash//sub", DashboardAuthMode: "none"}},
+		{"dotdot traversal", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/dash/../api", DashboardAuthMode: "none"}},
+		{"invalid auth_mode", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/dashboard", DashboardAuthMode: "basic"}},
+		{"empty token in token mode", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/dashboard", DashboardAuthMode: "token", DashboardPreviewToken: ""}},
+		{"negative cache ttl", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/dashboard", DashboardAuthMode: "none", DashboardCacheTTLSeconds: -5}},
+		{"invalid frame_ancestors", &AppConf{Debug: true, DashboardEnabled: true, DashboardPathPrefix: "/dashboard", DashboardAuthMode: "none", DashboardFrameAncestors: "'self'; script-src *"}},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.cfg.ValidateDashboardConfig(); err == nil {
+				t.Fatalf("%s: expected error, got nil", tc.name)
+			}
+		})
+	}
+}

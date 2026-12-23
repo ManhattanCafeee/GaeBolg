@@ -19,10 +19,11 @@ import (
 )
 
 type AppConf struct {
-	Name  string
-	Port  string
-	Debug bool
-	Nginx bool
+	Name          string
+	Port          string
+	ListenNetwork string
+	Debug         bool
+	Nginx         bool
 
 	// jwt
 	JwtUser string `validate:"required"`
@@ -152,6 +153,14 @@ type AppConf struct {
 	PrivateSiteAmountUnit       string
 	PrivateSiteQPSLimit         int
 	PrivateSiteTimeoutSeconds   int
+
+	// dashboard (Go SSR analytics dashboard)
+	DashboardEnabled         bool
+	DashboardPathPrefix      string
+	DashboardAuthMode        string // none | token | jwt
+	DashboardPreviewToken    string
+	DashboardCacheTTLSeconds int
+	DashboardFrameAncestors  string
 }
 
 func (a *AppConf) DebugMiddleware(c fiber.Ctx) error {
@@ -200,6 +209,10 @@ func LoadApp() {
 	vipers.Config(Flag.ConfName, Flag.ConfPath)
 	App.Name = vipers.Get("app.name", "app")
 	App.Port = vipers.Get("app.port", "8080")
+	App.ListenNetwork = strings.ToLower(strings.TrimSpace(vipers.Get("app.listen_network", "tcp4")))
+	if App.ListenNetwork == "" {
+		App.ListenNetwork = "tcp4"
+	}
 	App.Debug = vipers.Get("app.debug", false)
 	App.Nginx = vipers.Get("app.nginx", false)
 	App.JwtUser = vipers.String("jwt.user")
@@ -324,10 +337,24 @@ func LoadApp() {
 		App.PrivateSiteTimeoutSeconds = 15
 	}
 
+	// Go SSR analytics dashboard config
+	App.DashboardEnabled = vipers.Get("dashboard.enabled", false)
+	App.DashboardPathPrefix = NormalizeDashboardPathPrefix(vipers.Get("dashboard.path_prefix", "/dashboard"))
+	App.DashboardAuthMode = strings.ToLower(strings.TrimSpace(vipers.Get("dashboard.auth_mode", "none")))
+	if App.DashboardAuthMode == "" {
+		App.DashboardAuthMode = "none"
+	}
+	App.DashboardPreviewToken = strings.TrimSpace(vipers.Get("dashboard.preview_token", ""))
+	App.DashboardCacheTTLSeconds = vipers.Get("dashboard.cache_ttl_seconds", 60)
+	App.DashboardFrameAncestors = strings.TrimSpace(vipers.Get("dashboard.frame_ancestors", ""))
+
 	App.MkdirAll()
 	vipers.Validate(App)
 	if err := App.checkPlaceholders(); err != nil {
 		log.Fatalf("Config validation failed: %v", err)
+	}
+	if err := App.ValidateListenConfig(); err != nil {
+		log.Fatalf("Listen config validation failed: %v", err)
 	}
 	if err := App.ValidateXHSConfig(); err != nil {
 		log.Fatalf("XHS config validation failed: %v", err)
@@ -340,6 +367,9 @@ func LoadApp() {
 	}
 	if err := App.ValidateOpenAPIConfig(); err != nil {
 		log.Fatalf("OpenAPI config validation failed: %v", err)
+	}
+	if err := App.ValidateDashboardConfig(); err != nil {
+		log.Fatalf("Dashboard config validation failed: %v", err)
 	}
 
 	// init
@@ -421,6 +451,12 @@ func (a *AppConf) checkPlaceholders() error {
 				{"private_site.api_token", a.PrivateSiteAPIToken},
 			}...,
 		)
+	}
+	if a.DashboardEnabled && strings.EqualFold(strings.TrimSpace(a.DashboardAuthMode), "token") {
+		secrets = append(secrets, struct {
+			field string
+			got   string
+		}{"dashboard.preview_token", a.DashboardPreviewToken})
 	}
 	var bad []string
 	for _, s := range secrets {
@@ -573,4 +609,109 @@ func (a *AppConf) ValidatePrivateSiteConfig() error {
 		return fmt.Errorf("private_site.timeout_seconds must be > 0, got %d", a.PrivateSiteTimeoutSeconds)
 	}
 	return a.ValidateRevenueConfig()
+}
+
+// NormalizeDashboardPathPrefix normalizes a dashboard mount prefix to "/segment" form without trailing slash.
+func NormalizeDashboardPathPrefix(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "/dashboard"
+	}
+	if !strings.HasPrefix(s, "/") {
+		s = "/" + s
+	}
+	if len(s) > 1 {
+		s = strings.TrimRight(s, "/")
+		if s == "" {
+			return "/"
+		}
+	}
+	return s
+}
+
+// EffectiveListenNetwork returns a valid Fiber listener network (defaulting to "tcp4").
+func (a *AppConf) EffectiveListenNetwork() string {
+	net := strings.ToLower(strings.TrimSpace(a.ListenNetwork))
+	if net == "" {
+		return "tcp4"
+	}
+	return net
+}
+
+// ValidateListenConfig validates app.listen_network.
+func (a *AppConf) ValidateListenConfig() error {
+	net := a.EffectiveListenNetwork()
+	if net != "tcp" && net != "tcp4" && net != "tcp6" {
+		return fmt.Errorf("app.listen_network must be 'tcp', 'tcp4', or 'tcp6', got %q", a.ListenNetwork)
+	}
+	return nil
+}
+
+// ValidateDashboardConfig validates Go SSR dashboard settings when enabled.
+func (a *AppConf) ValidateDashboardConfig() error {
+	if !a.DashboardEnabled {
+		return nil
+	}
+	prefix := NormalizeDashboardPathPrefix(a.DashboardPathPrefix)
+	if !isSafeLiteralPathPrefix(prefix) {
+		return fmt.Errorf("dashboard.path_prefix must be a non-root literal URL path using only [A-Za-z0-9._-/] segments, got %q", a.DashboardPathPrefix)
+	}
+	lowerPrefix := strings.ToLower(prefix)
+	reserved := []string{"/api", "/open", "/root", "/docs", "/media"}
+	for _, r := range reserved {
+		if lowerPrefix == r || strings.HasPrefix(lowerPrefix, r+"/") {
+			return fmt.Errorf("dashboard.path_prefix %q conflicts with reserved route prefix %q", prefix, r)
+		}
+	}
+	mode := strings.ToLower(strings.TrimSpace(a.DashboardAuthMode))
+	if mode == "" {
+		mode = "none"
+	}
+	if mode != "none" && mode != "token" && mode != "jwt" {
+		return fmt.Errorf("dashboard.auth_mode must be 'none', 'token', or 'jwt', got %q", a.DashboardAuthMode)
+	}
+	if mode == "none" && !a.Debug {
+		return fmt.Errorf("dashboard.auth_mode='none' is not allowed when debug=false; set auth_mode='token' or 'jwt'")
+	}
+	if mode == "token" {
+		tok := strings.TrimSpace(a.DashboardPreviewToken)
+		if tok == "" {
+			return fmt.Errorf("dashboard.preview_token is required when dashboard.auth_mode='token'")
+		}
+		if !a.Debug && isPlaceholderValue(tok) {
+			return fmt.Errorf("dashboard.preview_token must not be a placeholder when debug=false")
+		}
+	}
+	if a.DashboardCacheTTLSeconds < 0 {
+		return fmt.Errorf("dashboard.cache_ttl_seconds must be >= 0, got %d", a.DashboardCacheTTLSeconds)
+	}
+	if strings.ContainsAny(a.DashboardFrameAncestors, "\r\n;") {
+		return fmt.Errorf("dashboard.frame_ancestors contains invalid header characters")
+	}
+	return nil
+}
+
+// isSafeLiteralPathPrefix validates that prefix is a non-root URL path whose slash-separated segments
+// contain only safe literal characters ([A-Za-z0-9._-]) and no Fiber route metacharacters (*, +, :, ?, etc.).
+func isSafeLiteralPathPrefix(prefix string) bool {
+	if len(prefix) <= 1 || !strings.HasPrefix(prefix, "/") {
+		return false
+	}
+	segments := strings.Split(prefix[1:], "/")
+	for _, seg := range segments {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+		for i := 0; i < len(seg); i++ {
+			ch := seg[i]
+			ok := (ch >= 'a' && ch <= 'z') ||
+				(ch >= 'A' && ch <= 'Z') ||
+				(ch >= '0' && ch <= '9') ||
+				ch == '-' || ch == '_' || ch == '.'
+			if !ok {
+				return false
+			}
+		}
+	}
+	return true
 }

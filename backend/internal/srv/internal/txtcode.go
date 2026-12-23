@@ -66,4 +66,7 @@ const (
 	OpenAPIScopeForbidden   = "err.open.scope.forbidden"
 	OpenAPIChannelForbidden = "err.open.channel.forbidden"
 	OpenAPICursorInvalid    = "err.open.cursor.invalid"
+
+	DashboardDisabled     = "err.dashboard.disabled"
+	DashboardUnauthorized = "err.dashboard.unauthorized"
 )

@@ -75,4 +75,4 @@ jobs:
         run: go run main.go -httpTest
 
       - name: Unit tests
-        run: go test -race ./internal/auth/ ./internal/client/... ./internal/conf/ ./internal/service/ingest/ ./internal/service/revenue/ ./internal/srv/open/... ./internal/task/
+        run: go test -race ./internal/auth/ ./internal/client/... ./internal/conf/ ./internal/service/ingest/ ./internal/service/revenue/ ./internal/srv/dashboard/... ./internal/srv/open/... ./internal/task/

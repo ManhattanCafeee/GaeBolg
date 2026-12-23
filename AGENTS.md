@@ -27,8 +27,9 @@ Backend-only Go repository for **Web_Repo.Feat_ManhattanCafeee / Smart Store Pro
 ### HTTP stack (`backend/internal/srv/srv.go`)
 
 ```text
-srv.Setup() → Fiber v3 (fext.ErrorHandler, proxy config, IP validation)
+srv.Setup() → Fiber v3 (fext.ErrorHandler, proxy config, IP validation, app.listen_network tcp4|tcp|tcp6)
   ├─ CORS (AllowHeaders: Content-Type, Authorization, X-User-ID, X-Active-Store-ID, X-App-Key, X-Timestamp, X-Nonce, X-Signature)
+  ├─ /dashboard   (SSR)     → optional when dashboard.enabled=true (configurable path_prefix, auth_mode: none|token|jwt, Redis cache, go:embed HTML + /api/*)
   ├─ static / (skip when app.nginx=true) → static /media → Scalar /docs/* (OpenAPI 3.1)
   ├─ /api/v1      (public)  → base.Setup: GET /rate/:code, All /webhook/wechat
   ├─ /open/api/v1 (M2M)     → FastLogger → HMAC-SHA256 AuthMiddleware (skew/nonce/IP/RPM) → RequireScope("...") → 7 revenue + 2 sync endpoints
@@ -116,7 +117,7 @@ Other flags defined in `internal/conf/flag.go`: `-conf`, `-type`, `-confname`.
 
 ```bash
 # CI offline unit tests (with race detector)
-go test -race ./internal/auth/ ./internal/client/... ./internal/conf/ ./internal/service/ingest/ ./internal/service/revenue/ ./internal/srv/open/... ./internal/task/
+go test -race ./internal/auth/ ./internal/client/... ./internal/conf/ ./internal/service/ingest/ ./internal/service/revenue/ ./internal/srv/dashboard/... ./internal/srv/open/... ./internal/task/
 
 # Integration tests against a live server (needs conf.toml + MySQL + Redis)
 go test -v ./tests/ -timeout 120s
@@ -149,7 +150,8 @@ bash tests/api_test.sh [base_url] [admin_username] [admin_password]
 - `backend/internal/db/sys_user_model.go`, `sys_user_query.go`, `sys_user_role.go`, `password.go` — user model, bcrypt/legacy upgrade, roles/stores bindings.
 - `backend/internal/db/` core models — `role.go`, `permission.go`, `model_has_role.go`, `store.go`, `media.go`, `system_config.go`, `rate.go`, `refresh_token_record.go`, `ip_ban.go`, `user_store.go`; XHS/warehouse — `channel_app.go`, `sync_checkpoint.go`, `open_api_client.go`, `dim_mapping.go`, `monthly_target.go`, `fact_order.go`, `fact_refund.go`, `dws_revenue_daily.go`, `json_raw.go`.
 - `backend/internal/auth/jwt.go`, `crypto.go`, `claims.go`, `rbac.go`, `cache.go`, `store.go`, `password_crypto.go` — JWT/AES-GCM, RBAC cache, store scope, RSA password crypto.
-- `backend/internal/srv/srv.go` — Fiber assembly, CORS/static/Scalar, route groups.
+- `backend/internal/srv/srv.go` — Fiber assembly, CORS/static/Scalar, route groups, `app.listen_network` dual-stack config.
+- `backend/internal/srv/dashboard/` — Go SSR revenue dashboard (`srv.go`, `handler.go`, `middleware.go`, `cache.go`, `assets/dashboard.html`, `dashboard_test.go`).
 - `backend/internal/srv/open/` — external M2M Open API gateway (`signer.go`, `middleware.go`, `redis_store.go`, `db_store.go`, `revenue.go`, `sync.go`, `srv.go`, `open_test.go`).
 - `backend/internal/srv/root/srv.go` — admin route table + permission mapping; `root/*.go` handlers (including `xhs.go`, `sync.go`, `revenue_cfg.go`, `open_client.go`); `base/*.go` public rate/webhook.
 - `backend/internal/srv/internal/token.go`, `txtcode.go`, `login_rate_limiter.go`, `ip_ban.go`, `oss.go`, `conv.go` — shared HTTP/service helpers.

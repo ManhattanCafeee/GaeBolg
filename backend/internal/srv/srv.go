@@ -7,6 +7,7 @@ import (
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/conf"
 
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/srv/base"
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/srv/dashboard"
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/srv/open"
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/srv/root"
 
@@ -46,6 +47,9 @@ func Setup() {
 		},
 		ExposeHeaders: []string{"Content-Length"},
 	}))
+	if conf.App.DashboardEnabled {
+		dashboard.Setup(app)
+	}
 	app.Use("/", static.New(conf.App.RWeb, static.Config{
 		Next: conf.App.NginxMiddleware,
 	}))
@@ -61,5 +65,9 @@ func Setup() {
 	open.Setup(app.Group("/open/api/v1"))
 	root.Setup(app.Group("/root/api/v1"))
 
-	fext.Listen(app, ":"+conf.App.Port)
+	if err := app.Listen(":"+conf.App.Port, fiber.ListenConfig{
+		ListenerNetwork: conf.App.EffectiveListenNetwork(),
+	}); err != nil {
+		log.Error(err)
+	}
 }
