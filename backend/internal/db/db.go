@@ -133,6 +133,8 @@ func Migration() {
 			&FactOrderItem{},
 			&FactRefund{},
 			&FactRefundItem{},
+			&FactSettlementMonthly{},
+			&FactOrderCps{},
 			&DwsRevenueDaily{},
 		)
 	SeedRBAC()

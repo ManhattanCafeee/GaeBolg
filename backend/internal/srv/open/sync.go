@@ -133,40 +133,77 @@ type SyncOrderItemOut struct {
 	ExtItemID        string           `json:"ext_item_id"`
 	ExtSkuCode       string           `json:"ext_sku_code"`
 	ErpCode          string           `json:"erp_code"`
+	Barcode          string           `json:"barcode,omitempty"`
 	ProductName      string           `json:"product_name"`
+	SkuSpec          string           `json:"sku_spec,omitempty"`
+	ImageURL         string           `json:"image_url,omitempty"`
 	IP               string           `json:"ip"`
 	Category         string           `json:"category"`
 	Quantity         int              `json:"quantity"`
+	RawPrice         decimal.Decimal  `json:"raw_price" swaggertype:"string"`
 	UnitPrice        decimal.Decimal  `json:"unit_price" swaggertype:"string"`
 	PaidAmount       decimal.Decimal  `json:"paid_amount" swaggertype:"string"`
+	MerchantDiscount decimal.Decimal  `json:"merchant_discount" swaggertype:"string"`
+	PlatformDiscount decimal.Decimal  `json:"platform_discount" swaggertype:"string"`
+	TaxAmount        decimal.Decimal  `json:"tax_amount" swaggertype:"string"`
+	DepositAmount    decimal.Decimal  `json:"deposit_amount" swaggertype:"string"`
+	IsGift           bool             `json:"is_gift"`
+	IsPresale        bool             `json:"is_presale"`
+	DeliveryMode     string           `json:"delivery_mode,omitempty"`
 	UnitCostSnapshot *decimal.Decimal `json:"unit_cost_snapshot,omitempty" swaggertype:"string"`
 }
 
 type SyncOrderOut struct {
-	ID              uint               `json:"id"`
-	Channel         string             `json:"channel"`
-	SellerID        string             `json:"seller_id"`
-	ExtOrderID      string             `json:"ext_order_id"`
-	OriginalOrderID string             `json:"original_order_id,omitempty"`
-	PackageType     int                `json:"package_type"`
-	Module          string             `json:"module"`
-	OrderStatus     int                `json:"order_status"`
-	AfterSaleStatus int                `json:"after_sale_status"`
-	OrderTime       time.Time          `json:"order_time"`
-	PayTime         *time.Time         `json:"pay_time,omitempty"`
-	DeliveryTime    *time.Time         `json:"delivery_time,omitempty"`
-	ConfirmTime     *time.Time         `json:"confirm_time,omitempty"`
-	CancelTime      *time.Time         `json:"cancel_time,omitempty"`
-	ExtUpdatedAt    time.Time          `json:"ext_updated_at"`
-	GoodsAmount     decimal.Decimal    `json:"goods_amount" swaggertype:"string"`
-	ShippingFee     decimal.Decimal    `json:"shipping_fee" swaggertype:"string"`
-	TotalPayAmount  decimal.Decimal    `json:"total_pay_amount" swaggertype:"string"`
-	IsPaid          bool               `json:"is_paid"`
-	IsConfirmed     bool               `json:"is_confirmed"`
-	Stage           string             `json:"stage"`
-	BuyerKey        string             `json:"buyer_key,omitempty"`
-	IsRepurchase    bool               `json:"is_repurchase"`
-	Items           []SyncOrderItemOut `json:"items"`
+	ID                       uint               `json:"id"`
+	Channel                  string             `json:"channel"`
+	SellerID                 string             `json:"seller_id"`
+	ExtOrderID               string             `json:"ext_order_id"`
+	OriginalOrderID          string             `json:"original_order_id,omitempty"`
+	PackageType              int                `json:"package_type"`
+	Module                   string             `json:"module"`
+	OrderStatus              int                `json:"order_status"`
+	AfterSaleStatus          int                `json:"after_sale_status"`
+	OrderTime                time.Time          `json:"order_time"`
+	PayTime                  *time.Time         `json:"pay_time,omitempty"`
+	DeliveryTime             *time.Time         `json:"delivery_time,omitempty"`
+	ConfirmTime              *time.Time         `json:"confirm_time,omitempty"`
+	CancelTime               *time.Time         `json:"cancel_time,omitempty"`
+	PromiseLastDeliveryTime  *time.Time         `json:"promise_last_delivery_time,omitempty"`
+	PresaleDeliveryStartTime *time.Time         `json:"presale_delivery_start_time,omitempty"`
+	PresaleDeliveryEndTime   *time.Time         `json:"presale_delivery_end_time,omitempty"`
+	ExtUpdatedAt             time.Time          `json:"ext_updated_at"`
+	GoodsAmount              decimal.Decimal    `json:"goods_amount" swaggertype:"string"`
+	ShippingFee              decimal.Decimal    `json:"shipping_fee" swaggertype:"string"`
+	TotalPayAmount           decimal.Decimal    `json:"total_pay_amount" swaggertype:"string"`
+	DepositAmount            decimal.Decimal    `json:"deposit_amount" swaggertype:"string"`
+	MerchantDiscount         decimal.Decimal    `json:"merchant_discount" swaggertype:"string"`
+	PlatformDiscount         decimal.Decimal    `json:"platform_discount" swaggertype:"string"`
+	MerchantActualReceive    decimal.Decimal    `json:"merchant_actual_receive" swaggertype:"string"`
+	ChangePriceAmount        decimal.Decimal    `json:"change_price_amount" swaggertype:"string"`
+	PaymentType              int                `json:"payment_type"`
+	ExpressCompanyCode       string             `json:"express_company_code,omitempty"`
+	ExpressTrackingNo        string             `json:"express_tracking_no,omitempty"`
+	LogisticsMode            string             `json:"logistics_mode,omitempty"`
+	PlanInfoName             string             `json:"plan_info_name,omitempty"`
+	IsUnpack                 bool               `json:"is_unpack"`
+	ReceiverCountry          string             `json:"receiver_country,omitempty"`
+	ReceiverProvince         string             `json:"receiver_province,omitempty"`
+	ReceiverCity             string             `json:"receiver_city,omitempty"`
+	ReceiverDistrict         string             `json:"receiver_district,omitempty"`
+	CustomerRemark           string             `json:"customer_remark,omitempty"`
+	SellerRemark             string             `json:"seller_remark,omitempty"`
+	SellerRemarkFlag         int                `json:"seller_remark_flag"`
+	OpenAddressID            string             `json:"open_address_id,omitempty"`
+	IsPaid                   bool               `json:"is_paid"`
+	IsConfirmed              bool               `json:"is_confirmed"`
+	IsMixedOrder             bool               `json:"is_mixed_order"`
+	Stage                    string             `json:"stage"`
+	BuyerKey                 string             `json:"buyer_key,omitempty"`
+	IsRepurchase             bool               `json:"is_repurchase"`
+	DrawKind                 string             `json:"draw_kind,omitempty"`
+	DrawBatchID              string             `json:"draw_batch_id,omitempty"`
+	BatchCompletedAt         *time.Time         `json:"batch_completed_at,omitempty"`
+	Items                    []SyncOrderItemOut `json:"items"`
 }
 
 type SyncOrdersOut struct {
@@ -176,37 +213,60 @@ type SyncOrdersOut struct {
 }
 
 type SyncRefundItemOut struct {
-	ExtItemID    string          `json:"ext_item_id"`
-	ExtSkuCode   string          `json:"ext_sku_code"`
-	ProductName  string          `json:"product_name"`
-	IP           string          `json:"ip"`
-	Category     string          `json:"category"`
-	AppliedQty   int             `json:"applied_qty"`
-	RefundedQty  int             `json:"refunded_qty"`
-	RefundAmount decimal.Decimal `json:"refund_amount" swaggertype:"string"`
+	ExtItemID        string          `json:"ext_item_id"`
+	ExtSkuCode       string          `json:"ext_sku_code"`
+	Barcode          string          `json:"barcode,omitempty"`
+	ProductName      string          `json:"product_name"`
+	ImageURL         string          `json:"image_url,omitempty"`
+	IP               string          `json:"ip"`
+	Category         string          `json:"category"`
+	UnitPrice        decimal.Decimal `json:"unit_price" swaggertype:"string"`
+	BoughtQty        int             `json:"bought_qty"`
+	AppliedQty       int             `json:"applied_qty"`
+	RefundedQty      int             `json:"refunded_qty"`
+	RefundAmount     decimal.Decimal `json:"refund_amount" swaggertype:"string"`
+	ExchangeItemID   string          `json:"exchange_item_id,omitempty"`
+	ExchangeItemName string          `json:"exchange_item_name,omitempty"`
+	ExchangeSkuCode  string          `json:"exchange_sku_code,omitempty"`
+	ExchangeBarcode  string          `json:"exchange_barcode,omitempty"`
 }
 
 type SyncRefundOut struct {
-	ID                  uint                `json:"id"`
-	Channel             string              `json:"channel"`
-	SellerID            string              `json:"seller_id"`
-	ExtRefundID         string              `json:"ext_refund_id"`
-	ExtOrderID          string              `json:"ext_order_id"`
-	ReturnType          int                 `json:"return_type"`
-	AfterSaleStatus     int                 `json:"after_sale_status"`
-	RefundStatus        int                 `json:"refund_status"`
-	IsRefunded          bool                `json:"is_refunded"`
-	ApplyTime           *time.Time          `json:"apply_time,omitempty"`
-	RefundFinishTime    *time.Time          `json:"refund_finish_time,omitempty"`
-	ExtUpdatedAt        time.Time           `json:"ext_updated_at"`
-	RefundGoodsAmount   decimal.Decimal     `json:"refund_goods_amount" swaggertype:"string"`
-	RefundFreightAmount decimal.Decimal     `json:"refund_freight_amount" swaggertype:"string"`
-	Stage               string              `json:"stage"`
-	DelayBand           int8                `json:"delay_band"`
-	ExtReasonID         string              `json:"ext_reason_id,omitempty"`
-	ExtReasonText       string              `json:"ext_reason_text,omitempty"`
-	StdReason           string              `json:"std_reason"`
-	Items               []SyncRefundItemOut `json:"items"`
+	ID                       uint                `json:"id"`
+	Channel                  string              `json:"channel"`
+	SellerID                 string              `json:"seller_id"`
+	ExtRefundID              string              `json:"ext_refund_id"`
+	ExtOrderID               string              `json:"ext_order_id"`
+	ExchangePackageID        string              `json:"exchange_package_id,omitempty"`
+	ReturnType               int                 `json:"return_type"`
+	AfterSaleStatus          int                 `json:"after_sale_status"`
+	RefundStatus             int                 `json:"refund_status"`
+	IsRefunded               bool                `json:"is_refunded"`
+	ApplyTime                *time.Time          `json:"apply_time,omitempty"`
+	RefundFinishTime         *time.Time          `json:"refund_finish_time,omitempty"`
+	FillExpressTime          *time.Time          `json:"fill_express_time,omitempty"`
+	ExpressSignTime          *time.Time          `json:"express_sign_time,omitempty"`
+	AutoReceiveDeadline      *time.Time          `json:"auto_receive_deadline,omitempty"`
+	ExtUpdatedAt             time.Time           `json:"ext_updated_at"`
+	RefundGoodsAmount        decimal.Decimal     `json:"refund_goods_amount" swaggertype:"string"`
+	RefundFreightAmount      decimal.Decimal     `json:"refund_freight_amount" swaggertype:"string"`
+	ReturnExpressRefundable  bool                `json:"return_express_refundable"`
+	ReturnExpressRefunded    bool                `json:"return_express_refunded"`
+	ReceiveAbnormalType      int                 `json:"receive_abnormal_type"`
+	ShipNeeded               bool                `json:"ship_needed"`
+	ReturnExpressNo          string              `json:"return_express_no,omitempty"`
+	ReturnExpressCompany     string              `json:"return_express_company,omitempty"`
+	ReturnExpressCompanyCode string              `json:"return_express_company_code,omitempty"`
+	OpenAddressID            string              `json:"open_address_id,omitempty"`
+	Desc                     string              `json:"desc,omitempty"`
+	Note                     string              `json:"note,omitempty"`
+	ProofPhotos              []string            `json:"proof_photos,omitempty"`
+	Stage                    string              `json:"stage"`
+	DelayBand                int8                `json:"delay_band"`
+	ExtReasonID              string              `json:"ext_reason_id,omitempty"`
+	ExtReasonText            string              `json:"ext_reason_text,omitempty"`
+	StdReason                string              `json:"std_reason"`
+	Items                    []SyncRefundItemOut `json:"items"`
 }
 
 type SyncRefundsOut struct {

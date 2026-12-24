@@ -60,6 +60,8 @@ func SetupWithDeps(api fiber.Router, deps Deps) {
 	revGroup.Get("/products", rev.Products)
 	revGroup.Get("/refund-analysis", rev.RefundAnalysis)
 	revGroup.Get("/target-gap", rev.TargetGap)
+	revGroup.Get("/presale", rev.Presale)
+	revGroup.Get("/draw", rev.Draw)
 	revGroup.Get("/filters", rev.Filters)
 
 	syn := &syncHandler{reader: deps.Sync}

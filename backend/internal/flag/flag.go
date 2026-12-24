@@ -23,6 +23,7 @@ func Setup() {
 	flags.Run(conf.Flag.Migration, Migration)
 	flags.Run(conf.Flag.RootAdd, RootAdd)
 	flags.Run(conf.Flag.XHSAuthCode != "", XHSAuthExchange)
+	flags.Run(conf.Flag.XHSProbe != "", XHSProbe)
 	flags.Run(conf.Flag.Sync, Sync)
 	flags.Run(conf.Flag.HTTPAPITest, HTTPAPITest)
 }
@@ -82,6 +83,15 @@ func XHSAuthExchange() {
 		rec.AccessTokenExpiresAt.Format(time.RFC3339),
 		rec.RefreshTokenExpiresAt.Format(time.RFC3339),
 	)
+}
+
+func XHSProbe() {
+	out, err := task.RunXHSProbe(conf.Flag.XHSProbe, conf.Flag.XHSProbeID, conf.Flag.SyncSeller)
+	if err != nil {
+		fmt.Printf("xhs probe failed: %v\n", err)
+		os.Exit(1)
+	}
+	fmt.Println(out)
 }
 
 func HTTPAPITest() {

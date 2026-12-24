@@ -27,6 +27,7 @@ import (
 type fakeRevenueRepo struct {
 	dwsRows     []revenue.DwsRow
 	targets     []revenue.MonthlyTargetRow
+	settlements []revenue.MonthlySettlementRow
 	refundFacts []revenue.RefundAnalysisFactRow
 	listCalls   atomic.Int32
 }
@@ -35,7 +36,51 @@ func (r *fakeRevenueRepo) ListDwsRows(_ context.Context, q revenue.DwsQuery) ([]
 	r.listCalls.Add(1)
 	var out []revenue.DwsRow
 	for _, row := range r.dwsRows {
-		if row.BizDate < q.StartDate || row.BizDate > q.EndDate {
+		inBiz := row.BizDate >= q.StartDate && row.BizDate <= q.EndDate
+		pDate := row.ProfitDate
+		if pDate == "" && !row.IsPresale {
+			if row.DrawKind == revenue.DrawKindOfficial {
+				pDate = revenue.UnsettledProfitDateSentinel
+			} else {
+				pDate = row.BizDate
+			}
+		}
+		inProfit := !row.IsPresale && pDate != "" && pDate >= q.StartDate && pDate <= q.EndDate
+		if !inBiz && !inProfit {
+			continue
+		}
+		if q.Stage != "" && q.Stage != revenue.StageAll && row.Stage != q.Stage {
+			continue
+		}
+		if len(q.Channels) > 0 && !slices.Contains(q.Channels, row.Channel) {
+			continue
+		}
+		if len(q.Modules) > 0 && !slices.Contains(q.Modules, row.Module) {
+			continue
+		}
+		if len(q.IPs) > 0 && !slices.Contains(q.IPs, row.IP) {
+			continue
+		}
+		if len(q.Categories) > 0 && !slices.Contains(q.Categories, row.Category) {
+			continue
+		}
+		if q.CleanMode {
+			if row.IsPresale || (row.DrawKind == revenue.DrawKindOfficial && (pDate == "" || pDate > q.EndDate)) {
+				continue
+			}
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+func (r *fakeRevenueRepo) ListOfficialDrawWaitingRows(_ context.Context, q revenue.DwsQuery) ([]revenue.DwsRow, error) {
+	var out []revenue.DwsRow
+	for _, row := range r.dwsRows {
+		if row.DrawKind != revenue.DrawKindOfficial || row.BizDate > q.EndDate {
+			continue
+		}
+		if row.ProfitDate != "" && row.ProfitDate <= q.EndDate {
 			continue
 		}
 		if q.Stage != "" && q.Stage != revenue.StageAll && row.Stage != q.Stage {
@@ -62,12 +107,16 @@ func (r *fakeRevenueRepo) CountPaidOrders(ctx context.Context, q revenue.CountQu
 	rows, err := r.ListDwsRows(ctx, revenue.DwsQuery{
 		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
 		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+		CleanMode: q.CleanMode,
 	})
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]int)
 	for _, row := range rows {
+		if row.BizDate < q.StartDate || row.BizDate > q.EndDate {
+			continue
+		}
 		out[groupKey(row, q.GroupBy)] += row.PaidOrders
 	}
 	return out, nil
@@ -77,12 +126,16 @@ func (r *fakeRevenueRepo) CountRefundOrders(ctx context.Context, q revenue.Count
 	rows, err := r.ListDwsRows(ctx, revenue.DwsQuery{
 		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
 		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+		CleanMode: q.CleanMode,
 	})
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]int)
 	for _, row := range rows {
+		if row.BizDate < q.StartDate || row.BizDate > q.EndDate {
+			continue
+		}
 		out[groupKey(row, q.GroupBy)] += row.RefundOrders
 	}
 	return out, nil
@@ -92,13 +145,14 @@ func (r *fakeRevenueRepo) CountDrawOrders(ctx context.Context, q revenue.CountQu
 	rows, err := r.ListDwsRows(ctx, revenue.DwsQuery{
 		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
 		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+		CleanMode: q.CleanMode,
 	})
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]revenue.DrawOrderCount)
 	for _, row := range rows {
-		if !revenue.IsDrawModule(row.Module) {
+		if row.BizDate < q.StartDate || row.BizDate > q.EndDate || !revenue.IsDrawModule(row.Module) {
 			continue
 		}
 		k := groupKey(row, q.GroupBy)
@@ -108,6 +162,25 @@ func (r *fakeRevenueRepo) CountDrawOrders(ctx context.Context, q revenue.CountQu
 		out[k] = cur
 	}
 	return out, nil
+}
+
+func (r *fakeRevenueRepo) CountPresaleOrders(ctx context.Context, q revenue.CountQuery) (revenue.PresaleOrderCount, error) {
+	rows, err := r.ListDwsRows(ctx, revenue.DwsQuery{
+		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
+		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+	})
+	if err != nil {
+		return revenue.PresaleOrderCount{}, err
+	}
+	var res revenue.PresaleOrderCount
+	for _, row := range rows {
+		if row.BizDate < q.StartDate || row.BizDate > q.EndDate || !row.IsPresale {
+			continue
+		}
+		res.PaidOrders += row.PrePaidOrders
+		res.ConfirmedOrders += row.PreConfirmedOrders
+	}
+	return res, nil
 }
 
 func groupKey(row revenue.DwsRow, groupBy string) string {
@@ -141,6 +214,20 @@ func (r *fakeRevenueRepo) ListRefundAnalysisRows(_ context.Context, q revenue.Dw
 func (r *fakeRevenueRepo) ListMonthlyTargets(_ context.Context, fromMonth, toMonth string, channels []string) ([]revenue.MonthlyTargetRow, error) {
 	var out []revenue.MonthlyTargetRow
 	for _, row := range r.targets {
+		if row.Month < fromMonth || row.Month > toMonth {
+			continue
+		}
+		if len(channels) > 0 && !slices.Contains(channels, row.Channel) {
+			continue
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+func (r *fakeRevenueRepo) ListMonthlySettlements(_ context.Context, fromMonth, toMonth string, channels []string) ([]revenue.MonthlySettlementRow, error) {
+	var out []revenue.MonthlySettlementRow
+	for _, row := range r.settlements {
 		if row.Month < fromMonth || row.Month > toMonth {
 			continue
 		}
@@ -623,5 +710,109 @@ func TestDashboardCacheHitAndFailOpen(t *testing.T) {
 	r3.Body.Close()
 	if r3.StatusCode != http.StatusOK {
 		t.Fatalf("fail-open status=%d, want 200", r3.StatusCode)
+	}
+}
+
+func TestDashboardV96TabsCleanModeAndSubViews(t *testing.T) {
+	repo := sampleRepo()
+	gpDraw := decimal.RequireFromString("120.00")
+	repo.dwsRows = append(repo.dwsRows,
+		revenue.DwsRow{
+			BizDate: "2026-12-01", ProfitDate: "2026-12-01", Channel: revenue.ChannelXHS, Stage: revenue.StageBefore,
+			Module: "小红书预售商城", IP: "LABUBU", Category: "盲盒",
+			ProductKey: "PRE-1", ProductName: "LABUBU 预售款",
+			IsPresale: true, IsMixed: true,
+			PaidOrders: 0, PrePaidOrders: 2, UnitsSold: 2,
+			Revenue: decimal.RequireFromString("400.00"), RefundOrders: 0, RefundAmount: decimal.Zero,
+			GrossProfit: nil, ServiceFeeEst: decimal.RequireFromString("24.00"),
+		},
+		revenue.DwsRow{
+			BizDate: "2026-12-02", ProfitDate: "9999-12-31", Channel: revenue.ChannelPrivateSite, Stage: revenue.StageAfter,
+			Module: "小程序官方抽赏", IP: "MOLLY", Category: "一番赏",
+			ProductKey: "DRAW-1", ProductName: "MOLLY 官方抽赏",
+			DrawKind:   revenue.DrawKindOfficial,
+			PaidOrders: 8, RepurchaseOrders: 3, UnitsSold: 8,
+			Revenue: decimal.RequireFromString("500.00"), RefundOrders: 0, RefundAmount: decimal.Zero,
+			GrossProfit: &gpDraw, ServiceFeeEst: decimal.Zero,
+		},
+	)
+	cache := newFakeCache()
+	app := newTestApp(repo, RuntimeConfig{
+		Enabled:    true,
+		PathPrefix: "/dashboard",
+		AuthMode:   "none",
+		CacheTTL:   60 * time.Second,
+	}, cache)
+
+	// SSR page contains V9.6 tab bar, clean mode button, coverage bar, and sub-view containers.
+	respHTML, err := app.Test(httptest.NewRequest(http.MethodGet, "/dashboard/?tab=presale&clean_mode=1&start_date=2026-12-01&end_date=2026-12-02", nil))
+	if err != nil {
+		t.Fatalf("SSR GET failed: %v", err)
+	}
+	htmlBytes, _ := io.ReadAll(respHTML.Body)
+	respHTML.Body.Close()
+	if respHTML.StatusCode != http.StatusOK {
+		t.Fatalf("SSR status=%d, want 200", respHTML.StatusCode)
+	}
+	htmlStr := string(htmlBytes)
+	for _, marker := range []string{`id="pageTabs"`, `id="btnCleanMode"`, `id="v96coverage"`, `id="page-presale"`, `id="page-draw"`} {
+		if !strings.Contains(htmlStr, marker) {
+			t.Fatalf("SSR HTML missing V9.6 marker %s", marker)
+		}
+	}
+	boot := extractBootstrap(t, htmlStr)
+	if boot.Snapshot == nil || boot.Snapshot.Query.Tab != "presale" || !boot.Snapshot.Query.CleanMode {
+		t.Fatalf("unexpected SSR bootstrap query: %+v", boot.Snapshot)
+	}
+	if boot.Snapshot.Presale == nil {
+		t.Fatalf("expected SSR presale payload when tab=presale")
+	}
+
+	// clean_mode=0 vs clean_mode=1 must NOT collide in cache.
+	rNorm, _ := app.Test(httptest.NewRequest(http.MethodGet, "/dashboard/api/snapshot?start_date=2026-12-01&end_date=2026-12-02&clean_mode=0", nil))
+	var snapNorm SnapshotOut
+	_ = json.NewDecoder(rNorm.Body).Decode(&snapNorm)
+	rNorm.Body.Close()
+
+	rClean, _ := app.Test(httptest.NewRequest(http.MethodGet, "/dashboard/api/snapshot?start_date=2026-12-01&end_date=2026-12-02&clean_mode=1", nil))
+	var snapClean SnapshotOut
+	_ = json.NewDecoder(rClean.Body).Decode(&snapClean)
+	rClean.Body.Close()
+
+	if rClean.Header.Get("X-Dashboard-Cache") != "MISS" {
+		t.Fatalf("clean_mode=1 should miss cache populated by clean_mode=0, got %q", rClean.Header.Get("X-Dashboard-Cache"))
+	}
+	findMetric := func(s *revenue.SummaryOut, key revenue.MetricKey) *decimal.Decimal {
+		if s == nil {
+			return nil
+		}
+		for _, m := range s.Metrics {
+			if m.Key == key {
+				return m.Value
+			}
+		}
+		return nil
+	}
+	revClean := findMetric(snapClean.Summary, revenue.MetricRevenue)
+	revNorm := findMetric(snapNorm.Summary, revenue.MetricRevenue)
+	if revClean == nil || revNorm == nil || !revClean.LessThan(*revNorm) {
+		t.Fatalf("clean_mode=1 revenue (%v) should be less than clean_mode=0 (%v)", revClean, revNorm)
+	}
+
+	// Dedicated sub-view JSON endpoints: /api/presale and /api/draw
+	rPre, _ := app.Test(httptest.NewRequest(http.MethodGet, "/dashboard/api/presale?start_date=2026-12-01&end_date=2026-12-02", nil))
+	var preOut revenue.PresaleOverviewOut
+	_ = json.NewDecoder(rPre.Body).Decode(&preOut)
+	rPre.Body.Close()
+	if rPre.StatusCode != http.StatusOK || !preOut.HasData || len(preOut.Cards) == 0 || preOut.Cards[0].Value == nil || !preOut.Cards[0].Value.Equal(decimal.RequireFromString("400.00")) {
+		t.Fatalf("unexpected /api/presale: status=%d out=%+v", rPre.StatusCode, preOut)
+	}
+
+	rDraw, _ := app.Test(httptest.NewRequest(http.MethodGet, "/dashboard/api/draw?start_date=2026-12-01&end_date=2026-12-02", nil))
+	var drawOut revenue.DrawOverviewOut
+	_ = json.NewDecoder(rDraw.Body).Decode(&drawOut)
+	rDraw.Body.Close()
+	if rDraw.StatusCode != http.StatusOK || !drawOut.OfficialWaitingNetRev.Equal(decimal.RequireFromString("500.00")) {
+		t.Fatalf("unexpected /api/draw: status=%d out=%+v", rDraw.StatusCode, drawOut)
 	}
 }

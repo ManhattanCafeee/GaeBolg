@@ -79,3 +79,94 @@ SET @sql = IF(@idx_exists = 0,
   'CREATE INDEX idx_buyer_draw ON fact_orders (channel, buyer_key, is_paid)',
   'SELECT 1');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- ---------------------------------------------------------------------------
+-- 5. V9.6 + XHS Enrichment (Phase A/B/C):
+--    GORM AutoMigrate adds all new nullable/default columns on fact_orders,
+--    fact_order_items, fact_refunds, fact_refund_items, sku_dim_mappings,
+--    dws_revenue_daily, and creates fact_settlement_monthly + fact_order_cps.
+--    However, AutoMigrate will NOT drop and recreate an existing composite
+--    unique index that keeps the same name (dws_revenue_daily.uk_dws_daily).
+--    This idempotent section rebuilds uk_dws_daily with the V9.6 grain
+--    (is_presale, is_mixed, draw_kind, profit_date) and creates idx_profit_date.
+--    Run AFTER starting the updated binary (or -migration) so AutoMigrate adds
+--    the new columns first, then run `-sync -sync-target replay` + `-sync-target dws`.
+-- ---------------------------------------------------------------------------
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily' AND COLUMN_NAME = 'is_presale');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE dws_revenue_daily ADD COLUMN is_presale tinyint(1) NOT NULL DEFAULT 0 COMMENT ''Whether bucket represents presale lines excluded from gross profit'' AFTER product_key',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily' AND COLUMN_NAME = 'is_mixed');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE dws_revenue_daily ADD COLUMN is_mixed tinyint(1) NOT NULL DEFAULT 0 COMMENT ''Whether originating order is a mixed spot+presale order'' AFTER is_presale',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily' AND COLUMN_NAME = 'draw_kind');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE dws_revenue_daily ADD COLUMN draw_kind varchar(16) NOT NULL DEFAULT '''' COMMENT ''Draw settlement kind (official, self_made, or empty)'' AFTER is_mixed',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily' AND COLUMN_NAME = 'profit_date');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE dws_revenue_daily ADD COLUMN profit_date varchar(10) NOT NULL DEFAULT '''' COMMENT ''Gross profit recognition date (YYYY-MM-DD, 9999-12-31 for open official draw, empty for presale)'' AFTER draw_kind',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily' AND COLUMN_NAME = 'confirmed_orders');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE dws_revenue_daily ADD COLUMN confirmed_orders bigint NOT NULL DEFAULT 0 COMMENT ''Count of confirmed paid orders attributed to biz_date'' AFTER paid_orders',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily' AND COLUMN_NAME = 'pre_paid_orders');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE dws_revenue_daily ADD COLUMN pre_paid_orders bigint NOT NULL DEFAULT 0 COMMENT ''Count of paid orders containing presale items'' AFTER confirmed_orders',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily' AND COLUMN_NAME = 'pre_confirmed_orders');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE dws_revenue_daily ADD COLUMN pre_confirmed_orders bigint NOT NULL DEFAULT 0 COMMENT ''Count of confirmed paid orders containing presale items'' AFTER pre_paid_orders',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- Backfill legacy non-presale DWS rows with profit_date = biz_date before rebuilding unique key
+UPDATE dws_revenue_daily SET profit_date = biz_date WHERE profit_date = '' AND is_presale = 0;
+
+-- Drop legacy uk_dws_daily if it does not yet include profit_date, then recreate with 11-column V9.6 grain
+SET @uk_has_profit = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily'
+    AND INDEX_NAME = 'uk_dws_daily' AND COLUMN_NAME = 'profit_date');
+SET @uk_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily'
+    AND INDEX_NAME = 'uk_dws_daily');
+SET @sql = IF(@uk_exists > 0 AND @uk_has_profit = 0,
+  'ALTER TABLE dws_revenue_daily DROP INDEX uk_dws_daily',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @uk_exists_after = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily'
+    AND INDEX_NAME = 'uk_dws_daily');
+SET @sql = IF(@uk_exists_after = 0,
+  'ALTER TABLE dws_revenue_daily ADD UNIQUE INDEX uk_dws_daily (biz_date, channel, stage, module, ip, category, product_key, is_presale, is_mixed, draw_kind, profit_date)',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily' AND INDEX_NAME = 'idx_profit_date');
+SET @sql = IF(@idx_exists = 0,
+  'CREATE INDEX idx_profit_date ON dws_revenue_daily (channel, profit_date, stage)',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;

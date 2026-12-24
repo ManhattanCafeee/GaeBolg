@@ -78,6 +78,9 @@
   "buyer_id": "user_10086",
   "buyer_key": "",
   "is_repurchase": null,
+  "draw_kind": "official",
+  "draw_batch_id": "POOL-202612-01",
+  "batch_completed_at": "2026-12-05T18:30:00+08:00",
   "items": [
     {
       "item_id": "ITEM-101",
@@ -89,14 +92,22 @@
       "quantity": 1,
       "unit_price": "59.00",
       "paid_amount": "59.00",
-      "unit_cost": "22.50"
+      "unit_cost": "22.50",
+      "is_presale": false,
+      "is_gift": false
     }
   ]
 }
 ```
 
 **关键口径说明**：
-- **`module`**：抽赏复购率（`drawRepurchaseRate`）仅统计以下 3 个抽赏模块：`一番赏`、`盲盒机`、`吃谷机`；其他模块（默认 `小程序商城`）正常计入营收与售后指标。
+- **`module`**：抽赏复购订单占比（`drawRepurchaseRate`）统计抽赏模块：`一番赏`、`盲盒机`、`吃谷机`（及对应 `小程序*` 前缀变体，含 `小程序官方抽赏`、`小程序自制抽赏`）；其他模块（默认 `小程序商城`）正常计入营收与售后指标。
+- **V9.6 可选抽赏/预售字段**（全部向后兼容，可省略）：
+  - `draw_kind`：`official`（官方赏，毛利按整套完售日 `batch_completed_at` 归期）或 `self_made`（自制赏，毛利按支付日实时归期）；省略时根据 `module` 名称自动推导（默认自制赏）。
+  - `draw_batch_id`：官方赏整套池/批次号。
+  - `batch_completed_at`：官方赏整套抽完时间；为空时 DWS 写入哨兵 `profit_date = "9999-12-31"`，计入「待核算净营业额」而不计入本期毛利。
+  - `items[].is_presale`：行级预售标识（用于识别预售/现货混合单，预售行不计毛利；亦可由 `sku_dim_mappings.is_presale` 覆盖）。
+  - `items[].is_gift`：行级赠品标识。
 - **`buyer_id` / `buyer_key`**：若上游传原始 `buyer_id`，本服务入库前自动以 `SHA-256("buyer:private_site:" + buyer_id)` 脱敏存入 `fact_orders.buyer_key`；如上游已提供脱敏 `buyer_key` 则直接使用。
 - **`is_repurchase`（三态）**：
   - 上游显式返回 `true` / `false` 时直接采信；

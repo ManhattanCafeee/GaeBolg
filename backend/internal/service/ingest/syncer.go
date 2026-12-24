@@ -249,6 +249,7 @@ func (s *Syncer) persistOrder(ctx context.Context, order *NormalizedOrder, dates
 		prevOrder = prev
 		recordDate(dates, prev.OrderTime)
 		recordDatePtr(dates, prev.PayTime)
+		recordDatePtr(dates, prev.BatchCompletedAt)
 	}
 
 	keys := make([]SkuLookupKey, 0, len(order.Items)*2)
@@ -435,6 +436,7 @@ func recordOrderDates(dst map[string]struct{}, order *NormalizedOrder) {
 	}
 	recordDate(dst, order.OrderTime)
 	recordDatePtr(dst, order.PayTime)
+	recordDatePtr(dst, order.BatchCompletedAt)
 }
 
 func recordRefundTimePair(dst map[string]struct{}, finishTime *time.Time, extUpdatedAt time.Time) {

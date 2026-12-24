@@ -121,17 +121,23 @@ type AppConf struct {
 	PaymentBackgroundQueryMaxConcurrency int
 
 	// xhs (Xiaohongshu Open Platform self-developed merchant app)
-	XHSEnabled           bool
-	XHSGateway           string
-	XHSAppID             string
-	XHSAppSecret         string
-	XHSRedirectURI       string
-	XHSTokenEncSecret    string
-	XHSQPSLimit          int
-	XHSAfterSaleTimeUnit string
-	XHSRefundAmountUnit  string
-	XHSRevenueTimeBasis  string
-	XHSServiceFeeRate    string
+	XHSEnabled               bool
+	XHSGateway               string
+	XHSAppID                 string
+	XHSAppSecret             string
+	XHSRedirectURI           string
+	XHSTokenEncSecret        string
+	XHSQPSLimit              int
+	XHSAfterSaleTimeUnit     string
+	XHSRefundAmountUnit      string
+	XHSRevenueTimeBasis      string
+	XHSServiceFeeRate        string
+	XHSProductSyncEnabled    bool
+	XHSSettlementSyncEnabled bool
+	XHSCpsSyncEnabled        bool
+	XHSProductListMethod     string
+	XHSSettlementBillMethod  string
+	XHSCpsDetailMethod       string
 
 	// open_api (external M2M API gateway)
 	OpenAPIEnabled              bool
@@ -306,6 +312,12 @@ func LoadApp() {
 	App.XHSRefundAmountUnit = strings.ToLower(vipers.Get("xhs.refund_amount_unit", "yuan"))
 	App.XHSRevenueTimeBasis = strings.ToLower(vipers.Get("xhs.revenue_time_basis", "paid_time"))
 	App.XHSServiceFeeRate = vipers.Get("xhs.service_fee_rate", "0.06")
+	App.XHSProductSyncEnabled = vipers.Get("xhs.product_sync_enabled", true)
+	App.XHSSettlementSyncEnabled = vipers.Get("xhs.settlement_sync_enabled", true)
+	App.XHSCpsSyncEnabled = vipers.Get("xhs.cps_sync_enabled", false)
+	App.XHSProductListMethod = strings.TrimSpace(vipers.Get("xhs.product_list_method", "product.getDetailItemList"))
+	App.XHSSettlementBillMethod = strings.TrimSpace(vipers.Get("xhs.settlement_bill_method", "finance.getMonthSettleBillUrl"))
+	App.XHSCpsDetailMethod = strings.TrimSpace(vipers.Get("xhs.cps_detail_method", "order.getCpsUserSettleDetail"))
 
 	// Open API gateway config
 	App.OpenAPIEnabled = vipers.Get("open_api.enabled", false)

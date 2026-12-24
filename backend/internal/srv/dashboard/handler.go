@@ -38,12 +38,14 @@ var ChannelLabels = map[string]string{
 
 // SnapshotQuery captures the normalized filter and view state rendered by SSR or /api/snapshot.
 type SnapshotQuery struct {
+	Tab          string            `json:"tab,omitempty"` // revenue | presale | draw
 	Metric       revenue.MetricKey `json:"metric"`
 	StartDate    string            `json:"start_date"`
 	EndDate      string            `json:"end_date"`
 	CompareStart string            `json:"compare_start"`
 	CompareEnd   string            `json:"compare_end"`
 	Stage        string            `json:"stage"`
+	CleanMode    bool              `json:"clean_mode,omitempty"`
 	Channels     []string          `json:"channels,omitempty"`
 	Modules      []string          `json:"modules,omitempty"`
 	IPs          []string          `json:"ips,omitempty"`
@@ -66,6 +68,8 @@ type SnapshotOut struct {
 	Products         *revenue.ProductsOut             `json:"products,omitempty"`
 	RefundAnalysis   *revenue.RefundAnalysisOut       `json:"refund_analysis,omitempty"`
 	TargetGap        *revenue.TargetGapOut            `json:"target_gap,omitempty"`
+	Presale          *revenue.PresaleOverviewOut      `json:"presale,omitempty"`
+	Draw             *revenue.DrawOverviewOut         `json:"draw,omitempty"`
 }
 
 // BootstrapPayload is embedded directly into the SSR HTML document inside <script type="application/json">.
@@ -289,6 +293,26 @@ func (h *dashboardHandler) TargetGap(c fiber.Ctx) error {
 	})
 }
 
+func (h *dashboardHandler) Presale(c fiber.Ctx) error {
+	return h.serveCachedJSON(c, "presale", func(ctx context.Context) (any, error) {
+		f, err := h.parseStrictFilter(c)
+		if err != nil {
+			return nil, err
+		}
+		return h.engine.PresaleOverview(ctx, f)
+	})
+}
+
+func (h *dashboardHandler) Draw(c fiber.Ctx) error {
+	return h.serveCachedJSON(c, "draw", func(ctx context.Context) (any, error) {
+		f, err := h.parseStrictFilter(c)
+		if err != nil {
+			return nil, err
+		}
+		return h.engine.DrawOverview(ctx, f)
+	})
+}
+
 func (h *dashboardHandler) serveCachedJSON(c fiber.Ctx, endpoint string, compute func(context.Context) (any, error)) error {
 	cfg := h.cfgProvider()
 	cacheKey := buildCacheKey(endpoint, canonicalQueryString(c.Queries()))
@@ -333,6 +357,7 @@ func (h *dashboardHandler) parseStrictFilter(c fiber.Ctx) (revenue.Filter, error
 		Modules:      parseCSVParam(c.Query("modules")),
 		IPs:          parseCSVParam(c.Query("ips")),
 		Categories:   parseCSVParam(c.Query("categories")),
+		CleanMode:    parseBoolParam(c.Query("clean_mode")),
 	}, nil
 }
 
@@ -375,6 +400,12 @@ func (h *dashboardHandler) buildSnapshot(ctx context.Context, c fiber.Ctx, lenie
 		stage = revenue.StageAll
 	}
 
+	tab := strings.ToLower(strings.TrimSpace(c.Query("tab")))
+	if tab != "presale" && tab != "draw" {
+		tab = "revenue"
+	}
+	cleanMode := parseBoolParam(c.Query("clean_mode"))
+
 	f := revenue.Filter{
 		StartDate:    startDate,
 		EndDate:      endDate,
@@ -385,6 +416,7 @@ func (h *dashboardHandler) buildSnapshot(ctx context.Context, c fiber.Ctx, lenie
 		Modules:      parseCSVParam(c.Query("modules")),
 		IPs:          parseCSVParam(c.Query("ips")),
 		Categories:   parseCSVParam(c.Query("categories")),
+		CleanMode:    cleanMode,
 	}
 	rf, err := revenue.ResolveFilter(f)
 	if err != nil {
@@ -418,6 +450,8 @@ func (h *dashboardHandler) buildSnapshot(ctx context.Context, c fiber.Ctx, lenie
 		productsOut  *revenue.ProductsOut
 		refundOut    *revenue.RefundAnalysisOut
 		targetGapOut *revenue.TargetGapOut
+		presaleOut   *revenue.PresaleOverviewOut
+		drawOut      *revenue.DrawOverviewOut
 	)
 	recordErr := func(e error) {
 		if e == nil {
@@ -535,6 +569,35 @@ func (h *dashboardHandler) buildSnapshot(ctx context.Context, c fiber.Ctx, lenie
 		}()
 	}
 
+	if tab == "presale" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, e := h.engine.PresaleOverview(ctx, f)
+			if e != nil {
+				recordErr(e)
+				return
+			}
+			mu.Lock()
+			presaleOut = res
+			mu.Unlock()
+		}()
+	}
+	if tab == "draw" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, e := h.engine.DrawOverview(ctx, f)
+			if e != nil {
+				recordErr(e)
+				return
+			}
+			mu.Lock()
+			drawOut = res
+			mu.Unlock()
+		}()
+	}
+
 	wg.Wait()
 	if firstErr != nil {
 		return nil, firstErr
@@ -549,12 +612,14 @@ func (h *dashboardHandler) buildSnapshot(ctx context.Context, c fiber.Ctx, lenie
 		HasData:          hasData,
 		Filters:          filters,
 		Query: SnapshotQuery{
+			Tab:          tab,
 			Metric:       metric,
 			StartDate:    rf.StartDate,
 			EndDate:      rf.EndDate,
 			CompareStart: rf.CompareStart,
 			CompareEnd:   rf.CompareEnd,
 			Stage:        rf.Stage,
+			CleanMode:    rf.CleanMode,
 			Channels:     rf.Channels,
 			Modules:      rf.Modules,
 			IPs:          rf.IPs,
@@ -569,6 +634,8 @@ func (h *dashboardHandler) buildSnapshot(ctx context.Context, c fiber.Ctx, lenie
 		Products:       productsOut,
 		RefundAnalysis: refundOut,
 		TargetGap:      targetGapOut,
+		Presale:        presaleOut,
+		Draw:           drawOut,
 	}, nil
 }
 

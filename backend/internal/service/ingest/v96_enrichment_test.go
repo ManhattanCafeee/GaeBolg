@@ -1,0 +1,345 @@
+package ingest
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/client/private_site"
+	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/client/xhs"
+	"github.com/shopspring/decimal"
+)
+
+func TestNormalizeXHSOrderMixedPresaleAndReplay(t *testing.T) {
+	rawOrder := json.RawMessage(`{
+		"orderId": "MIX-1",
+		"originalOrderId": "ORIG-1",
+		"orderType": 1,
+		"orderStatus": 4,
+		"createdTime": 1764550800000,
+		"paidTime": 1764551400000,
+		"updateTime": 1764552000000,
+		"totalPayAmount": 30000,
+		"totalShippingFree": 0,
+		"totalDepositAmount": 0,
+		"totalMerchantDiscount": 1000,
+		"totalRedDiscount": 500,
+		"merchantActualReceiveAmount": 30500,
+		"receiverProvinceName": "广东省",
+		"skuList": [
+			{"skuId":"S-SPOT","itemId":"I-SPOT","itemName":"现货手办","deliveryMode":"spot","skuQuantity":1,"totalPaidAmount":10000},
+			{"skuId":"S-PRE","itemId":"I-PRE","itemName":"预售手办","deliveryMode":"presale","skuQuantity":1,"totalPaidAmount":20000}
+		]
+	}`)
+	var det xhs.GetOrderDetailResp
+	if err := json.Unmarshal(rawOrder, &det); err != nil {
+		t.Fatal(err)
+	}
+	res := NormalizeXHSOrder("seller-1", &det, rawOrder, NormalizerConfig{RefundAmountUnit: xhs.AmountUnitYuan})
+	if !res.Order.IsMixedOrder || res.Order.Module != ModuleXHSMixed {
+		t.Fatalf("expected mixed order %q, got isMixed=%v module=%q", ModuleXHSMixed, res.Order.IsMixedOrder, res.Order.Module)
+	}
+	if res.Order.OriginalOrderID != "ORIG-1" || res.Order.ReceiverProvince != "广东省" || res.Order.MerchantActualReceive.StringFixed(2) != "305.00" {
+		t.Fatalf("unexpected Phase A fields on normalized order: %+v", res.Order)
+	}
+	if len(res.Order.Items) != 2 || res.Order.Items[0].IsPresale || !res.Order.Items[1].IsPresale {
+		t.Fatalf("expected [spot, presale] lines, got %+v", res.Order.Items)
+	}
+}
+
+type fakeReplayRepo struct {
+	*memRepo
+	skuDims    map[SkuLookupKey]SkuDim
+	rawOrders  []RawOrderRecord
+	rawRefunds []RawRefundRecord
+}
+
+func (r *fakeReplayRepo) LookupSkuMappings(_ context.Context, _ string, keys []SkuLookupKey) (map[SkuLookupKey]SkuDim, error) {
+	out := make(map[SkuLookupKey]SkuDim, len(keys))
+	for _, k := range keys {
+		if dim, ok := r.skuDims[k]; ok {
+			out[k] = dim
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeReplayRepo) ListRawOrdersBatch(_ context.Context, channel string, from, to *time.Time, timeBasis string, afterID uint, limit int) ([]RawOrderRecord, error) {
+	var out []RawOrderRecord
+	for _, rec := range r.rawOrders {
+		if rec.Channel != channel || rec.ID <= afterID {
+			continue
+		}
+		pivot := rec.OrderTime
+		if timeBasis != "order_time" && rec.PayTime != nil {
+			pivot = *rec.PayTime
+		}
+		if from != nil && pivot.Before(*from) {
+			continue
+		}
+		if to != nil && pivot.After(*to) {
+			continue
+		}
+		out = append(out, rec)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeReplayRepo) ListRawRefundsBatch(_ context.Context, channel string, _, _ *time.Time, afterID uint, limit int) ([]RawRefundRecord, error) {
+	var out []RawRefundRecord
+	for _, rec := range r.rawRefunds {
+		if rec.Channel == channel && rec.ID > afterID {
+			out = append(out, rec)
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+func TestReplayEngineOfflineReplaysOrdersAndRefunds(t *testing.T) {
+	base := newMemRepo()
+	isPreTrue := true
+	dims := map[SkuLookupKey]SkuDim{
+		{ExtItemID: "I-1", ExtSkuCode: "S-1"}: {
+			IP:        "海贼王",
+			Category:  "手办",
+			IsPresale: &isPreTrue,
+		},
+	}
+	payTs := time.Date(2026, 12, 1, 10, 0, 0, 0, shanghai)
+	rawOrder := json.RawMessage(`{
+		"orderId":"O-REPLAY-1","orderType":1,"orderStatus":4,
+		"createdTime":1796090400000,"paidTime":1796090400000,"updateTime":1796090400000,
+		"totalPayAmount":15000,"totalShippingFree":0,
+		"skuList":[{"skuId":"S-1","itemId":"I-1","itemName":"手办","skuQuantity":1,"totalPaidAmount":15000}]
+	}`)
+	rawRefund := json.RawMessage(`{
+		"returnsId":"R-REPLAY-1","orderId":"O-REPLAY-1","returnType":4,"status":4,"refundStatus":2,"refunded":true,
+		"createdAt":1796176800000,"refundTime":1796176800000,"updatedAt":1796176800000,
+		"refundFee":150.00,"returnExpressRefundable":true,"reason":"不想要了",
+		"skus":[{"itemId":"I-1","skucode":"S-1","itemName":"手办","appliedCount":1,"refundedCount":1,"returnPrice":150.00}]
+	}`)
+	repo := &fakeReplayRepo{
+		memRepo: base,
+		skuDims: dims,
+		rawOrders: []RawOrderRecord{
+			{ID: 1, Channel: ChannelXHS, SellerID: "sel-1", ExtOrderID: "O-REPLAY-1", OrderTime: payTs, PayTime: &payTs, RawJSON: rawOrder},
+		},
+		rawRefunds: []RawRefundRecord{
+			{ID: 1, Channel: ChannelXHS, SellerID: "sel-1", ExtRefundID: "R-REPLAY-1", ExtUpdatedAt: payTs.Add(24 * time.Hour), RawJSON: rawRefund},
+		},
+	}
+
+	eng := NewReplayEngine(repo, ReplayConfig{XHSRefundAmountUnit: xhs.AmountUnitYuan})
+	rep, err := eng.ReplayChannel(context.Background(), ChannelXHS, nil, nil)
+	if err != nil {
+		t.Fatalf("ReplayChannel error: %v", err)
+	}
+	if rep.OrdersReplayed != 1 || rep.RefundsReplayed != 1 || len(rep.AffectedDates) < 2 {
+		t.Fatalf("unexpected replay report: %+v", rep)
+	}
+	ord := base.orders[ChannelXHS+":O-REPLAY-1"]
+	if ord == nil || len(ord.Items) != 1 || !ord.Items[0].IsPresale || ord.Items[0].IP != "海贼王" {
+		t.Fatalf("expected replayed order with SKU IsPresale & IP, got %+v", ord)
+	}
+	ref := base.refunds[ChannelXHS+":R-REPLAY-1"]
+	if ref == nil || !ref.ReturnExpressRefundable {
+		t.Fatalf("expected replayed refund with ReturnExpressRefundable=true, got %+v", ref)
+	}
+}
+
+type fakeEnrichClient struct {
+	itemsResp *xhs.ListDetailItemsResp
+	catsResp  *xhs.GetCategoriesResp
+	billURL   *xhs.MonthlySettlementURLResp
+	billData  *xhs.ParsedSettlementBill
+	cpsResp   *xhs.CpsUserSettleResp
+}
+
+func (f *fakeEnrichClient) ListDetailItems(_ context.Context, _ string, req xhs.ListDetailItemsReq) (*xhs.ListDetailItemsResp, json.RawMessage, error) {
+	if req.PageNo > 1 {
+		return &xhs.ListDetailItemsResp{}, nil, nil
+	}
+	return f.itemsResp, json.RawMessage(`{}`), nil
+}
+func (f *fakeEnrichClient) GetCategories(_ context.Context, _, _ string) (*xhs.GetCategoriesResp, json.RawMessage, error) {
+	return f.catsResp, json.RawMessage(`{}`), nil
+}
+func (f *fakeEnrichClient) GetMonthlySettlementURL(_ context.Context, _, _ string) (*xhs.MonthlySettlementURLResp, json.RawMessage, error) {
+	return f.billURL, json.RawMessage(`{"downloadUrl":"https://bill.example.com/1.csv"}`), nil
+}
+func (f *fakeEnrichClient) DownloadAndParseSettlementBill(_ context.Context, _ string) (*xhs.ParsedSettlementBill, error) {
+	return f.billData, nil
+}
+func (f *fakeEnrichClient) GetCpsUserSettleDetail(_ context.Context, _, _ string) (*xhs.CpsUserSettleResp, json.RawMessage, error) {
+	return f.cpsResp, json.RawMessage(`{}`), nil
+}
+
+type fakeEnrichRepo struct {
+	catalogs    []*CatalogSkuRecord
+	settlements []*SettlementRecord
+	cps         []*CpsDetailRecord
+	candidates  []string
+	checkpoints []*CheckpointRecord
+}
+
+func (r *fakeEnrichRepo) UpsertCatalogSkuMapping(_ context.Context, rec *CatalogSkuRecord) error {
+	r.catalogs = append(r.catalogs, rec)
+	return nil
+}
+func (r *fakeEnrichRepo) UpsertMonthlySettlement(_ context.Context, rec *SettlementRecord) error {
+	r.settlements = append(r.settlements, rec)
+	return nil
+}
+func (r *fakeEnrichRepo) UpsertOrderCps(_ context.Context, rec *CpsDetailRecord) error {
+	r.cps = append(r.cps, rec)
+	return nil
+}
+func (r *fakeEnrichRepo) ListCpsCandidateOrderIDs(_ context.Context, _, _ string, _, _ int) ([]string, error) {
+	return r.candidates, nil
+}
+func (r *fakeEnrichRepo) SaveCheckpoint(_ context.Context, cp *CheckpointRecord) error {
+	r.checkpoints = append(r.checkpoints, cp)
+	return nil
+}
+
+func TestPhaseCEnrichmentJobs(t *testing.T) {
+	client := &fakeEnrichClient{
+		catsResp: &xhs.GetCategoriesResp{CategoryV3s: []xhs.CategoryInfo{{ID: "C10", Name: "盲盒"}}},
+		itemsResp: &xhs.ListDetailItemsResp{
+			Total: 1,
+			Items: []xhs.ProductItemDetail{{
+				ItemID:       "IT-99",
+				Name:         "盲盒套装",
+				CategoryID:   "C10",
+				DeliveryMode: "presale",
+				SkuList: []xhs.ProductSKUDetail{{
+					SkuCode:       "SC-99",
+					ErpCode:       "ERP-99",
+					OriginalPrice: json.Number("12900"),
+					IsGift:        false,
+				}},
+			}},
+		},
+		billURL: &xhs.MonthlySettlementURLResp{DownloadURL: "https://bill.example.com/1.csv"},
+		billData: &xhs.ParsedSettlementBill{
+			Format:           "csv",
+			Headers:          []string{"订单号", "平台服务费"},
+			RowCount:         10,
+			ServiceFeeActual: decimal.RequireFromString("123.45"),
+			HasServiceFeeCol: true,
+		},
+		cpsResp: &xhs.CpsUserSettleResp{
+			CpsUserSettleDetails: []xhs.CpsUserSettleDetail{{
+				OrderID:                 "ORD-1",
+				KolUserID:               "KOL-9",
+				KolUserName:             "测试达人",
+				DealTotalAmount:         json.Number("20000"),
+				KolUserRate:             json.Number("10"),
+				KolUserCommissionAmount: json.Number("2000"),
+				SettleStatus:            2,
+			}},
+		},
+	}
+	repo := &fakeEnrichRepo{candidates: []string{"ORD-1"}}
+	now := time.Date(2026, 12, 20, 3, 10, 0, 0, shanghai)
+
+	catRep, err := SyncXHSProductCatalog(context.Background(), client, "tok", "sel-1", repo, now)
+	if err != nil || catRep.SkusEnriched != 1 || len(repo.catalogs) != 1 || repo.catalogs[0].XhsCategoryName != "盲盒" || repo.catalogs[0].IsPresale == nil || !*repo.catalogs[0].IsPresale {
+		t.Fatalf("unexpected catalog sync result: err=%v rep=%+v catalogs=%+v", err, catRep, repo.catalogs)
+	}
+
+	settleRec, err := SyncXHSSettlementMonth(context.Background(), client, "tok", "sel-1", "2026-11", repo, now)
+	if err != nil || settleRec.BillStatus != "parsed" || settleRec.ServiceFeeActual == nil || settleRec.ServiceFeeActual.StringFixed(2) != "123.45" {
+		t.Fatalf("unexpected settlement sync result: err=%v rec=%+v", err, settleRec)
+	}
+
+	cpsRep, err := SyncXHSCpsOrders(context.Background(), client, "tok", "sel-1", 30, 50, repo, now)
+	if err != nil || cpsRep.RecordsUpserted != 1 || len(repo.cps) != 1 || repo.cps[0].KolCommissionAmount.StringFixed(2) != "20.00" || repo.cps[0].KolUserRate.StringFixed(4) != "0.1000" {
+		t.Fatalf("unexpected cps sync result: err=%v rep=%+v cps=%+v", err, cpsRep, repo.cps)
+	}
+}
+
+func TestV96NormalizerReviewRegressions(t *testing.T) {
+	payMs := time.Date(2026, 12, 5, 10, 0, 0, 0, shanghai).UnixMilli()
+
+	// #4: XHS header presale signals must NOT override explicit spot deliveryMode lines.
+	xhsMixed := &xhs.GetOrderDetailResp{
+		OrderID:                  "O-XHS-MIX-2",
+		OrderType:                xhs.PackageTypeNormal,
+		CreatedTime:              payMs,
+		PaidTime:                 payMs,
+		UpdateTime:               payMs,
+		PresaleDeliveryStartTime: payMs + 86400000,
+		TotalPayAmount:           20000,
+		TotalDepositAmount:       5000,
+		SkuList: []xhs.OrderSkuGroup{
+			{ItemID: "I-SPOT", SkuID: "S-SPOT", ItemName: "现货", Quantity: 1, TotalPaidAmount: 10000, DeliveryMode: "spot"},
+			{ItemID: "I-PRE", SkuID: "S-PRE", ItemName: "预售", Quantity: 1, TotalPaidAmount: 10000, TotalDepositAmount: 5000, DeliveryMode: "presale"},
+		},
+	}
+	normXHS := NormalizeXHSOrder("sel-1", xhsMixed, nil, NormalizerConfig{})
+	if !normXHS.Order.IsMixedOrder || normXHS.Order.Module != ModuleXHSMixed {
+		t.Fatalf("expected mixed XHS order when explicit spot line coexists with header deposit, got mixed=%v module=%q", normXHS.Order.IsMixedOrder, normXHS.Order.Module)
+	}
+	if normXHS.Order.Items[0].IsPresale || !normXHS.Order.Items[1].IsPresale {
+		t.Fatalf("expected [spot, presale], got %+v", normXHS.Order.Items)
+	}
+
+	// #13: EnrichOrderWithMappings reconciles module label when SKU overrides flip presale<->spot.
+	isPreFalse := false
+	isPreTrue := true
+	EnrichOrderWithMappings(&normXHS.Order, map[SkuLookupKey]SkuDim{
+		{ExtItemID: "I-PRE", ExtSkuCode: "S-PRE"}: {IsPresale: &isPreFalse},
+	})
+	if normXHS.Order.IsMixedOrder || normXHS.Order.Module != ModuleXHSSpot {
+		t.Fatalf("expected mixed->spot override to reconcile module to %q, got mixed=%v module=%q", ModuleXHSSpot, normXHS.Order.IsMixedOrder, normXHS.Order.Module)
+	}
+	EnrichOrderWithMappings(&normXHS.Order, map[SkuLookupKey]SkuDim{
+		{ExtItemID: "I-SPOT", ExtSkuCode: "S-SPOT"}: {IsPresale: &isPreTrue},
+		{ExtItemID: "I-PRE", ExtSkuCode: "S-PRE"}:   {IsPresale: &isPreTrue},
+	})
+	if normXHS.Order.Module != ModuleXHSPresale {
+		t.Fatalf("expected spot->presale override to reconcile module to %q, got %q", ModuleXHSPresale, normXHS.Order.Module)
+	}
+
+	// #5 & #12: Documented draw modules 小程序官方抽赏 / 小程序自制抽赏 are recognized and infer official draw_kind.
+	if !IsDrawModule(DrawModuleMiniOfficial) || !IsDrawModule(DrawModuleMiniSelfMade) {
+		t.Fatalf("expected %q and %q in IsDrawModule", DrawModuleMiniOfficial, DrawModuleMiniSelfMade)
+	}
+	var psDraw private_site.Order
+	if err := json.Unmarshal([]byte(`{
+		"order_id":"PS-OFF-1","module":"小程序官方抽赏","order_time":"2026-12-05T10:00:00+08:00",
+		"pay_time":"2026-12-05T10:00:00+08:00","goods_amount":"59.00","total_pay_amount":"59.00","is_paid":true,
+		"items":[{"item_id":"D1","sku_code":"DS1","product_name":"官方赏","quantity":1,"paid_amount":"59.00"}]
+	}`), &psDraw); err != nil {
+		t.Fatal(err)
+	}
+	normDraw := NormalizePrivateSiteOrder("default", &psDraw, nil, private_site.AmountUnitYuan)
+	if normDraw.DrawKind != DrawKindOfficial {
+		t.Fatalf("expected inferred DrawKind=%q for %q, got %q", DrawKindOfficial, DrawModuleMiniOfficial, normDraw.DrawKind)
+	}
+
+	// #11: Private-site mixed module defaults omitted item is_presale to false (spot), allowing mixed orders.
+	var psMixed private_site.Order
+	if err := json.Unmarshal([]byte(`{
+		"order_id":"PS-MIX-1","module":"小程序预售/现货","order_time":"2026-12-05T10:00:00+08:00",
+		"pay_time":"2026-12-05T10:00:00+08:00","goods_amount":"200.00","total_pay_amount":"200.00","is_paid":true,
+		"items":[
+			{"item_id":"S1","sku_code":"SS1","product_name":"现货","quantity":1,"paid_amount":"100.00"},
+			{"item_id":"P1","sku_code":"PS1","product_name":"预售","quantity":1,"paid_amount":"100.00","is_presale":true}
+		]
+	}`), &psMixed); err != nil {
+		t.Fatal(err)
+	}
+	normPSMixed := NormalizePrivateSiteOrder("default", &psMixed, nil, private_site.AmountUnitYuan)
+	if !normPSMixed.IsMixedOrder || normPSMixed.Items[0].IsPresale || !normPSMixed.Items[1].IsPresale {
+		t.Fatalf("expected private-site mixed module to leave omitted flag as spot, got mixed=%v items=%+v", normPSMixed.IsMixedOrder, normPSMixed.Items)
+	}
+}

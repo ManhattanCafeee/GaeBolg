@@ -126,7 +126,15 @@ func NormalizePrivateSiteOrder(sellerID string, ord *private_site.Order, raw jso
 		repurchaseExplicit = true
 	}
 
+	drawKind := NormalizeDrawKind(ord.DrawKind)
+	if drawKind == "" && IsDrawModule(module) {
+		drawKind = InferDrawKindFromModule(module)
+	}
+	batchCompletedAt := ord.BatchCompletedAt.Ptr()
+	moduleIsPurePresale := IsPresaleModule(module) && !IsMixedModule(module)
+
 	items := make([]NormalizedOrderItem, 0, len(ord.Items))
+	hasPresale, hasSpot := false, false
 	for _, it := range ord.Items {
 		ip := strings.TrimSpace(it.IP)
 		if ip == "" {
@@ -142,6 +150,19 @@ func NormalizePrivateSiteOrder(sellerID string, ord *private_site.Order, raw jso
 		if !it.PaidAmount.Valid && qty > 0 && it.UnitPrice.Valid {
 			paidAmt = unitPrice.Mul(decimal.NewFromInt(int64(qty))).Round(2)
 		}
+		linePresale := moduleIsPurePresale
+		if it.IsPresale != nil {
+			linePresale = *it.IsPresale
+		}
+		if linePresale {
+			hasPresale = true
+		} else {
+			hasSpot = true
+		}
+		isGift := false
+		if it.IsGift != nil {
+			isGift = *it.IsGift
+		}
 		items = append(items, NormalizedOrderItem{
 			Channel:          ChannelPrivateSite,
 			ExtOrderID:       strings.TrimSpace(ord.OrderID),
@@ -154,8 +175,15 @@ func NormalizePrivateSiteOrder(sellerID string, ord *private_site.Order, raw jso
 			Quantity:         qty,
 			UnitPrice:        unitPrice,
 			PaidAmount:       paidAmt,
+			IsGift:           isGift,
+			IsPresale:        linePresale,
 			UnitCostSnapshot: privateSiteAmountPtr(it.UnitCost, amountUnit),
 		})
+	}
+
+	isMixedOrder := hasPresale && hasSpot
+	if isMixedOrder && !IsDrawModule(module) && !IsMixedModule(module) {
+		module = PrivateModMixed
 	}
 
 	rawPayload := raw
@@ -182,10 +210,14 @@ func NormalizePrivateSiteOrder(sellerID string, ord *private_site.Order, raw jso
 		TotalPayAmount:     totalPay,
 		IsPaid:             isPaid,
 		IsConfirmed:        isConfirmed,
+		IsMixedOrder:       isMixedOrder,
 		Stage:              stage,
 		BuyerKey:           buyerKey,
 		IsRepurchase:       isRepurchase,
 		RepurchaseExplicit: repurchaseExplicit,
+		DrawKind:           drawKind,
+		DrawBatchID:        strings.TrimSpace(ord.DrawBatchID),
+		BatchCompletedAt:   batchCompletedAt,
 		RawJSON:            rawPayload,
 		Items:              items,
 	}

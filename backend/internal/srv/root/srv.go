@@ -116,6 +116,8 @@ func Setup(api fiber.Router) {
 	syncGroup.Get("/checkpoints", rp("xhs.view"), ListSyncCheckpoints)
 	syncGroup.Post("/trigger", rp("xhs.sync"), TriggerSync)
 	syncGroup.Post("/rebuild-dws", rp("xhs.sync"), RebuildDWS)
+	syncGroup.Post("/replay", rp("xhs.sync"), ReplayRawFacts)
+	syncGroup.Post("/xhs-enrichment", rp("xhs.sync"), TriggerXHSEnrichment)
 
 	revCfg := api.Group("/revenue-cfg", mw, asm)
 	revCfg.Get("/sku-mappings", rp("revenue_cfg.view"), ListSkuMappings)
@@ -136,6 +138,10 @@ func Setup(api fiber.Router) {
 	revCfg.Put("/monthly-targets", rp("revenue_cfg.manage"), BatchUpsertMonthlyTargets)
 	revCfg.Put("/monthly-targets/:id", rp("revenue_cfg.manage"), UpdateMonthlyTarget)
 	revCfg.Delete("/monthly-targets/:id", rp("revenue_cfg.manage"), DeleteMonthlyTarget)
+
+	revCfg.Get("/settlements", rp("revenue_cfg.view"), ListMonthlySettlements)
+	revCfg.Put("/settlements", rp("revenue_cfg.manage"), UpsertMonthlySettlement)
+	revCfg.Get("/cps-details", rp("revenue_cfg.view"), ListOrderCpsDetails)
 
 	openClients := api.Group("/open-clients", mw, asm)
 	openClients.Get("/", rp("open_client.view"), ListOpenClients)

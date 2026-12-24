@@ -34,19 +34,23 @@ const (
 
 // Config configures a Xiaohongshu Open Platform client instance.
 type Config struct {
-	Gateway           string
-	AppID             string
-	AppSecret         string
-	RedirectURI       string
-	Version           string
-	QPSLimit          int
-	Timeout           time.Duration
-	MaxRetries        int
-	RetryBaseDelay    time.Duration // overridable in tests
-	AfterSaleTimeUnit string        // "ms" (default) or "s"
-	RefundAmountUnit  string        // "yuan" (default) or "cent"
-	HTTPClient        *http.Client  // optional custom transport for tests
-	NowFunc           func() time.Time
+	Gateway              string
+	AppID                string
+	AppSecret            string
+	RedirectURI          string
+	Version              string
+	QPSLimit             int
+	Timeout              time.Duration
+	MaxRetries           int
+	RetryBaseDelay       time.Duration // overridable in tests
+	AfterSaleTimeUnit    string        // "ms" (default) or "s"
+	RefundAmountUnit     string        // "yuan" (default) or "cent"
+	ProductListMethod    string        // optional method override (default product.getDetailItemList)
+	SettlementBillMethod string        // optional method override (default finance.getMonthSettleBillUrl)
+	CpsDetailMethod      string        // optional method override (default order.getCpsUserSettleDetail)
+	AllowInsecureBillURL bool          // test-only override for httptest http:// download URLs
+	HTTPClient           *http.Client  // optional custom transport for tests
+	NowFunc              func() time.Time
 }
 
 // APIError represents an error returned by Xiaohongshu's common_controller gateway.

@@ -135,6 +135,7 @@ func ResolveFilter(f Filter) (*ResolvedFilter, error) {
 		Modules:      cleanStringSlice(f.Modules),
 		IPs:          cleanStringSlice(f.IPs),
 		Categories:   cleanStringSlice(f.Categories),
+		CleanMode:    f.CleanMode,
 	}, nil
 }
 
@@ -283,6 +284,91 @@ func (idx *TargetIndex) CompletedMonths(endDate string) []string {
 		}
 	}
 	return out
+}
+
+// SettlementIndex indexes complete parsed monthly platform service fees by (month, channel),
+// summing across sellers in the same channel/month ONLY when all sellers for that (month, channel)
+// have bill_status=="parsed" and a non-nil ServiceFeeActual.
+type SettlementIndex struct {
+	byMonthChannel map[string]decimal.Decimal
+}
+
+// BuildSettlementIndex builds a lookup table from MonthlySettlementRow records.
+// If any seller row for a given (month, channel) is incomplete (not "parsed" or nil fee),
+// that (month, channel) is omitted so the engine falls back to the estimated fee instead of
+// presenting a partial sum as settled.
+func BuildSettlementIndex(rows []MonthlySettlementRow) *SettlementIndex {
+	idx := &SettlementIndex{
+		byMonthChannel: make(map[string]decimal.Decimal),
+	}
+	sums := make(map[string]decimal.Decimal)
+	hasParsed := make(map[string]bool)
+	incomplete := make(map[string]bool)
+	for _, r := range rows {
+		if r.Month == "" || r.Channel == "" {
+			continue
+		}
+		key := r.Month + "|" + r.Channel
+		if r.BillStatus != "parsed" || r.ServiceFeeActual == nil {
+			incomplete[key] = true
+			continue
+		}
+		hasParsed[key] = true
+		sums[key] = sums[key].Add(*r.ServiceFeeActual)
+	}
+	for key, sum := range sums {
+		if hasParsed[key] && !incomplete[key] {
+			idx.byMonthChannel[key] = sum
+		}
+	}
+	return idx
+}
+
+// ChannelsWithActualInRange returns the sorted set of channels that have at least one
+// complete settled month overlapping dates.
+func (idx *SettlementIndex) ChannelsWithActualInRange(dates []string) []string {
+	if idx == nil || len(idx.byMonthChannel) == 0 || len(dates) == 0 {
+		return nil
+	}
+	monthSet := make(map[string]struct{})
+	for _, d := range dates {
+		if len(d) >= 7 {
+			monthSet[d[:7]] = struct{}{}
+		}
+	}
+	chSet := make(map[string]struct{})
+	for k := range idx.byMonthChannel {
+		if len(k) > 8 && k[7] == '|' {
+			m := k[:7]
+			ch := k[8:]
+			if _, ok := monthSet[m]; ok {
+				chSet[ch] = struct{}{}
+			}
+		}
+	}
+	out := make([]string, 0, len(chSet))
+	for ch := range chSet {
+		out = append(out, ch)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// DailyActualFee returns the daily prorated settled service fee for (date, channel) if a parsed bill exists.
+func (idx *SettlementIndex) DailyActualFee(date, channel string) (decimal.Decimal, bool) {
+	if idx == nil || len(date) < 7 {
+		return decimal.Zero, false
+	}
+	month := date[:7]
+	monthly, ok := idx.byMonthChannel[month+"|"+channel]
+	if !ok {
+		return decimal.Zero, false
+	}
+	days, err := DaysInMonth(month)
+	if err != nil || days <= 0 {
+		return decimal.Zero, false
+	}
+	return monthly.Div(decimal.NewFromInt(int64(days))), true
 }
 
 // --- Decimal Helpers ---

@@ -37,13 +37,16 @@ func newXHSRuntime() (*xhsRuntime, error) {
 		return nil, err
 	}
 	client := xhs.NewClient(xhs.Config{
-		Gateway:           conf.App.XHSGateway,
-		AppID:             conf.App.XHSAppID,
-		AppSecret:         conf.App.XHSAppSecret,
-		RedirectURI:       conf.App.XHSRedirectURI,
-		QPSLimit:          conf.App.XHSQPSLimit,
-		AfterSaleTimeUnit: conf.App.XHSAfterSaleTimeUnit,
-		RefundAmountUnit:  conf.App.XHSRefundAmountUnit,
+		Gateway:              conf.App.XHSGateway,
+		AppID:                conf.App.XHSAppID,
+		AppSecret:            conf.App.XHSAppSecret,
+		RedirectURI:          conf.App.XHSRedirectURI,
+		QPSLimit:             conf.App.XHSQPSLimit,
+		AfterSaleTimeUnit:    conf.App.XHSAfterSaleTimeUnit,
+		RefundAmountUnit:     conf.App.XHSRefundAmountUnit,
+		ProductListMethod:    conf.App.XHSProductListMethod,
+		SettlementBillMethod: conf.App.XHSSettlementBillMethod,
+		CpsDetailMethod:      conf.App.XHSCpsDetailMethod,
 	})
 	locker := store.NewRedisLocker(db.Rx)
 	tokStore := store.NewDBTokenStore(db.Tx, db.ChannelXHS, encSecret)

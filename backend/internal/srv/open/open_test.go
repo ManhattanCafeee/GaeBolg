@@ -96,19 +96,79 @@ func (r *fakeRateLimiter) Allow(_ context.Context, appKey string, limitRPM int, 
 type fakeRevenueRepo struct {
 	dwsRows     []revenue.DwsRow
 	targets     []revenue.MonthlyTargetRow
+	settlements []revenue.MonthlySettlementRow
 	refundFacts []revenue.RefundAnalysisFactRow
 	lastQuery   revenue.DwsQuery
 	lastFilter  []string
+}
+
+func openFakeEffectiveProfitDate(r revenue.DwsRow) string {
+	if r.ProfitDate != "" {
+		return r.ProfitDate
+	}
+	if r.IsPresale || r.DrawKind == revenue.DrawKindOfficial {
+		return ""
+	}
+	return r.BizDate
 }
 
 func (f *fakeRevenueRepo) ListDwsRows(_ context.Context, q revenue.DwsQuery) ([]revenue.DwsRow, error) {
 	f.lastQuery = q
 	var out []revenue.DwsRow
 	for _, r := range f.dwsRows {
-		if r.BizDate < q.StartDate || r.BizDate > q.EndDate {
+		inBiz := r.BizDate >= q.StartDate && r.BizDate <= q.EndDate
+		pDate := openFakeEffectiveProfitDate(r)
+		inProfit := !r.IsPresale && pDate != "" && pDate >= q.StartDate && pDate <= q.EndDate
+		if !inBiz && !inProfit {
+			continue
+		}
+		if q.Stage != "" && q.Stage != revenue.StageAll && r.Stage != q.Stage {
 			continue
 		}
 		if len(q.Channels) > 0 && !slices.Contains(q.Channels, r.Channel) {
+			continue
+		}
+		if len(q.Modules) > 0 && !slices.Contains(q.Modules, r.Module) {
+			continue
+		}
+		if len(q.IPs) > 0 && !slices.Contains(q.IPs, r.IP) {
+			continue
+		}
+		if len(q.Categories) > 0 && !slices.Contains(q.Categories, r.Category) {
+			continue
+		}
+		if q.CleanMode {
+			if r.IsPresale || (r.DrawKind == revenue.DrawKindOfficial && (pDate == "" || pDate > q.EndDate)) {
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (f *fakeRevenueRepo) ListOfficialDrawWaitingRows(_ context.Context, q revenue.DwsQuery) ([]revenue.DwsRow, error) {
+	var out []revenue.DwsRow
+	for _, r := range f.dwsRows {
+		if r.DrawKind != revenue.DrawKindOfficial || r.BizDate > q.EndDate {
+			continue
+		}
+		if r.ProfitDate != "" && r.ProfitDate <= q.EndDate {
+			continue
+		}
+		if q.Stage != "" && q.Stage != revenue.StageAll && r.Stage != q.Stage {
+			continue
+		}
+		if len(q.Channels) > 0 && !slices.Contains(q.Channels, r.Channel) {
+			continue
+		}
+		if len(q.Modules) > 0 && !slices.Contains(q.Modules, r.Module) {
+			continue
+		}
+		if len(q.IPs) > 0 && !slices.Contains(q.IPs, r.IP) {
+			continue
+		}
+		if len(q.Categories) > 0 && !slices.Contains(q.Categories, r.Category) {
 			continue
 		}
 		out = append(out, r)
@@ -148,6 +208,12 @@ func (f *fakeRevenueRepo) CountDrawOrders(_ context.Context, q revenue.CountQuer
 		if !revenue.IsDrawModule(r.Module) {
 			continue
 		}
+		if q.CleanMode {
+			pDate := openFakeEffectiveProfitDate(r)
+			if r.IsPresale || (r.DrawKind == revenue.DrawKindOfficial && (pDate == "" || pDate > q.EndDate)) {
+				continue
+			}
+		}
 		k := ""
 		switch q.GroupBy {
 		case "date":
@@ -169,12 +235,43 @@ func (f *fakeRevenueRepo) CountDrawOrders(_ context.Context, q revenue.CountQuer
 	return out, nil
 }
 
+func (f *fakeRevenueRepo) CountPresaleOrders(_ context.Context, q revenue.CountQuery) (revenue.PresaleOrderCount, error) {
+	var res revenue.PresaleOrderCount
+	for _, r := range f.dwsRows {
+		if r.BizDate < q.StartDate || r.BizDate > q.EndDate || !r.IsPresale {
+			continue
+		}
+		if q.Stage != "" && q.Stage != revenue.StageAll && r.Stage != q.Stage {
+			continue
+		}
+		if len(q.Channels) > 0 && !slices.Contains(q.Channels, r.Channel) {
+			continue
+		}
+		if len(q.Modules) > 0 && !slices.Contains(q.Modules, r.Module) {
+			continue
+		}
+		if len(q.IPs) > 0 && !slices.Contains(q.IPs, r.IP) {
+			continue
+		}
+		if len(q.Categories) > 0 && !slices.Contains(q.Categories, r.Category) {
+			continue
+		}
+		res.PaidOrders += r.PrePaidOrders
+		res.ConfirmedOrders += r.PreConfirmedOrders
+	}
+	return res, nil
+}
+
 func (f *fakeRevenueRepo) ListRefundAnalysisRows(_ context.Context, _ revenue.DwsQuery) ([]revenue.RefundAnalysisFactRow, error) {
 	return f.refundFacts, nil
 }
 
 func (f *fakeRevenueRepo) ListMonthlyTargets(_ context.Context, _, _ string, _ []string) ([]revenue.MonthlyTargetRow, error) {
 	return f.targets, nil
+}
+
+func (f *fakeRevenueRepo) ListMonthlySettlements(_ context.Context, _, _ string, _ []string) ([]revenue.MonthlySettlementRow, error) {
+	return f.settlements, nil
 }
 
 func (f *fakeRevenueRepo) GetFilterOptions(_ context.Context, allowedChannels []string) (*revenue.FiltersOut, error) {
@@ -944,5 +1041,154 @@ func TestSyncOrdersAndRefundsCursorPagination(t *testing.T) {
 	bodyBadLim := readJSONMap(t, respBadLim)
 	if respBadLim.StatusCode != 400 || bodyBadLim["code"] != internal.InvalidData {
 		t.Fatalf("want 400/%s, got %d/%v", internal.InvalidData, respBadLim.StatusCode, bodyBadLim)
+	}
+}
+
+func TestV96PresaleDrawCleanModeAndEnrichedSync(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Seed a presale row and an open official draw row in addition to baseline spot rows.
+	gpDraw := decimal.RequireFromString("120.00")
+	env.revRepo.dwsRows = append(env.revRepo.dwsRows,
+		revenue.DwsRow{
+			BizDate: "2026-12-02", ProfitDate: "2026-12-02", Channel: "xhs", Stage: "before",
+			Module: "小红书预售商城", IP: "海贼王", Category: "手办",
+			ProductKey: "PRE-1", ProductName: "预售限定手办",
+			IsPresale: true, IsMixed: true,
+			PaidOrders: 0, PrePaidOrders: 3, UnitsSold: 3,
+			Revenue: decimal.RequireFromString("600.00"), RefundOrders: 0, RefundAmount: decimal.Zero,
+			GrossProfit: nil, ServiceFeeEst: decimal.RequireFromString("36.00"),
+		},
+		revenue.DwsRow{
+			BizDate: "2026-12-03", ProfitDate: "9999-12-31", Channel: "private_site", Stage: "after",
+			Module: "小程序官方抽赏", IP: "咒术回战", Category: "一番赏",
+			ProductKey: "DRAW-OFF-1", ProductName: "官方一番赏-在售",
+			DrawKind:   revenue.DrawKindOfficial,
+			PaidOrders: 10, RepurchaseOrders: 4, UnitsSold: 10,
+			Revenue: decimal.RequireFromString("500.00"), RefundOrders: 0, RefundAmount: decimal.Zero,
+			GrossProfit: &gpDraw, ServiceFeeEst: decimal.Zero,
+		},
+	)
+	env.syncRepo.orders[0].ReceiverProvince = "上海市"
+	env.syncRepo.orders[0].MerchantDiscount = decimal.RequireFromString("10.00")
+	env.syncRepo.orders[0].IsMixedOrder = true
+	env.syncRepo.refunds[0].ReturnExpressNo = "SF-RET-001"
+	env.syncRepo.refunds[0].ReturnExpressRefundable = true
+
+	findMetricVal := func(s revenue.SummaryOut, key revenue.MetricKey) *decimal.Decimal {
+		for _, m := range s.Metrics {
+			if m.Key == key {
+				return m.Value
+			}
+		}
+		return nil
+	}
+
+	// 1) /revenue/summary with clean_mode=true vs false
+	reqAll := env.signedReq("GET", "/open/api/v1/revenue/summary?start_date=2026-12-01&end_date=2026-12-07", "ak_full", "sk_secret_full", "n-v96-all", env.now.Unix())
+	respAll, err := env.app.Test(reqAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sumAll revenue.SummaryOut
+	if err := json.NewDecoder(respAll.Body).Decode(&sumAll); err != nil {
+		t.Fatalf("decode summary all: %v", err)
+	}
+	_ = respAll.Body.Close()
+	if respAll.StatusCode != 200 || sumAll.GrossProfitCoverage == nil {
+		t.Fatalf("expected 200 with GrossProfitCoverage, status=%d out=%+v", respAll.StatusCode, sumAll)
+	}
+
+	reqClean := env.signedReq("GET", "/open/api/v1/revenue/summary?start_date=2026-12-01&end_date=2026-12-07&clean_mode=1", "ak_full", "sk_secret_full", "n-v96-clean", env.now.Unix())
+	respClean, err := env.app.Test(reqClean)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sumClean revenue.SummaryOut
+	if err := json.NewDecoder(respClean.Body).Decode(&sumClean); err != nil {
+		t.Fatalf("decode summary clean: %v", err)
+	}
+	_ = respClean.Body.Close()
+	if respClean.StatusCode != 200 {
+		t.Fatalf("clean summary status=%d", respClean.StatusCode)
+	}
+	revClean := findMetricVal(sumClean, revenue.MetricRevenue)
+	revAll := findMetricVal(sumAll, revenue.MetricRevenue)
+	if revClean == nil || revAll == nil || !revClean.LessThan(*revAll) {
+		t.Fatalf("clean mode revenue (%v) should be strictly less than unfiltered (%v)", revClean, revAll)
+	}
+
+	// 2) /revenue/presale
+	reqPre := env.signedReq("GET", "/open/api/v1/revenue/presale?start_date=2026-12-01&end_date=2026-12-07", "ak_full", "sk_secret_full", "n-v96-pre", env.now.Unix())
+	respPre, err := env.app.Test(reqPre)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var preOut revenue.PresaleOverviewOut
+	if err := json.NewDecoder(respPre.Body).Decode(&preOut); err != nil {
+		t.Fatalf("decode presale: %v", err)
+	}
+	_ = respPre.Body.Close()
+	if respPre.StatusCode != 200 || !preOut.HasData || len(preOut.Cards) == 0 || preOut.Cards[0].Value == nil || !preOut.Cards[0].Value.Equal(decimal.RequireFromString("600.00")) {
+		t.Fatalf("unexpected presale response: status=%d out=%+v", respPre.StatusCode, preOut)
+	}
+
+	// 3) /revenue/draw: xhs-only client must NOT see private_site draw rows; granting private_site exposes 500.00 waiting net.
+	reqDrawDenied := env.signedReq("GET", "/open/api/v1/revenue/draw?start_date=2026-12-01&end_date=2026-12-07", "ak_full", "sk_secret_full", "n-v96-draw-xhs", env.now.Unix())
+	respDrawDenied, err := env.app.Test(reqDrawDenied)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var drawOutDenied revenue.DrawOverviewOut
+	if err := json.NewDecoder(respDrawDenied.Body).Decode(&drawOutDenied); err != nil {
+		t.Fatalf("decode draw xhs-only: %v", err)
+	}
+	_ = respDrawDenied.Body.Close()
+	if respDrawDenied.StatusCode != 200 || !drawOutDenied.OfficialWaitingNetRev.IsZero() {
+		t.Fatalf("xhs-only client must not see private_site draw waiting rows: status=%d out=%+v", respDrawDenied.StatusCode, drawOutDenied)
+	}
+
+	env.clients.clients["ak_full"].AllowedChannels = []string{"xhs", "private_site"}
+	reqDraw := env.signedReq("GET", "/open/api/v1/revenue/draw?start_date=2026-12-01&end_date=2026-12-07", "ak_full", "sk_secret_full", "n-v96-draw", env.now.Unix())
+	respDraw, err := env.app.Test(reqDraw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var drawOut revenue.DrawOverviewOut
+	if err := json.NewDecoder(respDraw.Body).Decode(&drawOut); err != nil {
+		t.Fatalf("decode draw: %v", err)
+	}
+	_ = respDraw.Body.Close()
+	if respDraw.StatusCode != 200 || !drawOut.OfficialWaitingNetRev.Equal(decimal.RequireFromString("500.00")) {
+		t.Fatalf("unexpected draw response: status=%d out=%+v", respDraw.StatusCode, drawOut)
+	}
+
+	// 4) Enriched Phase A fields serialized in /sync/orders and /sync/refunds
+	reqSyncO := env.signedReq("GET", "/open/api/v1/sync/orders?limit=1", "ak_full", "sk_secret_full", "n-v96-so", env.now.Unix())
+	respSyncO, err := env.app.Test(reqSyncO)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var soOut SyncOrdersOut
+	if err := json.NewDecoder(respSyncO.Body).Decode(&soOut); err != nil {
+		t.Fatalf("decode sync orders: %v", err)
+	}
+	_ = respSyncO.Body.Close()
+	if len(soOut.Items) != 1 || soOut.Items[0].ReceiverProvince != "上海市" || !soOut.Items[0].IsMixedOrder || !soOut.Items[0].MerchantDiscount.Equal(decimal.RequireFromString("10.00")) {
+		t.Fatalf("expected enriched order fields, got %+v", soOut.Items)
+	}
+
+	reqSyncR := env.signedReq("GET", "/open/api/v1/sync/refunds?limit=1", "ak_full", "sk_secret_full", "n-v96-sr", env.now.Unix())
+	respSyncR, err := env.app.Test(reqSyncR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var srOut SyncRefundsOut
+	if err := json.NewDecoder(respSyncR.Body).Decode(&srOut); err != nil {
+		t.Fatalf("decode sync refunds: %v", err)
+	}
+	_ = respSyncR.Body.Close()
+	if len(srOut.Items) != 1 || srOut.Items[0].ReturnExpressNo != "SF-RET-001" || !srOut.Items[0].ReturnExpressRefundable {
+		t.Fatalf("expected enriched refund fields, got %+v", srOut.Items)
 	}
 }

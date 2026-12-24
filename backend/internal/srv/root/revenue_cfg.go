@@ -28,6 +28,7 @@ type SkuDimMappingIn struct {
 	IP             string           `json:"ip"              validate:"max=64"`
 	Category       string           `json:"category"        validate:"max=64"`
 	ModuleOverride string           `json:"module_override" validate:"max=64"`
+	IsPresale      *bool            `json:"is_presale"`
 	UnitCost       *decimal.Decimal `json:"unit_cost"       swaggertype:"string"`
 }
 
@@ -36,18 +37,29 @@ type SkuDimMappingBatchIn struct {
 }
 
 type SkuDimMappingOut struct {
-	ID             uint             `json:"id"`
-	Channel        string           `json:"channel"`
-	ExtItemID      string           `json:"ext_item_id"`
-	ExtSkuCode     string           `json:"ext_sku_code"`
-	ErpCode        string           `json:"erp_code"`
-	ProductName    string           `json:"product_name"`
-	IP             string           `json:"ip"`
-	Category       string           `json:"category"`
-	ModuleOverride string           `json:"module_override"`
-	UnitCost       *decimal.Decimal `json:"unit_cost" swaggertype:"string"`
-	CreatedAt      time.Time        `json:"created_at"`
-	UpdatedAt      time.Time        `json:"updated_at"`
+	ID              uint             `json:"id"`
+	Channel         string           `json:"channel"`
+	ExtItemID       string           `json:"ext_item_id"`
+	ExtSkuCode      string           `json:"ext_sku_code"`
+	ErpCode         string           `json:"erp_code"`
+	Barcode         string           `json:"barcode,omitempty"`
+	ProductName     string           `json:"product_name"`
+	Spec            string           `json:"spec,omitempty"`
+	ImageURL        string           `json:"image_url,omitempty"`
+	IP              string           `json:"ip"`
+	Category        string           `json:"category"`
+	ModuleOverride  string           `json:"module_override"`
+	IsPresale       *bool            `json:"is_presale,omitempty"`
+	IsGift          bool             `json:"is_gift"`
+	UnitCost        *decimal.Decimal `json:"unit_cost" swaggertype:"string"`
+	OriginalPrice   *decimal.Decimal `json:"original_price,omitempty" swaggertype:"string"`
+	BrandName       string           `json:"brand_name,omitempty"`
+	XhsCategoryName string           `json:"xhs_category_name,omitempty"`
+	DeliveryMode    string           `json:"delivery_mode,omitempty"`
+	MetaSource      string           `json:"meta_source"`
+	CatalogSyncedAt *time.Time       `json:"catalog_synced_at,omitempty"`
+	CreatedAt       time.Time        `json:"created_at"`
+	UpdatedAt       time.Time        `json:"updated_at"`
 }
 
 type SkuDimMappingBatchOut struct {
@@ -67,18 +79,29 @@ type UnmappedSkuOut struct {
 
 func toSkuDimMappingOut(m db.SkuDimMapping) SkuDimMappingOut {
 	return SkuDimMappingOut{
-		ID:             m.ID,
-		Channel:        m.Channel,
-		ExtItemID:      m.ExtItemID,
-		ExtSkuCode:     m.ExtSkuCode,
-		ErpCode:        m.ErpCode,
-		ProductName:    m.ProductName,
-		IP:             m.IP,
-		Category:       m.Category,
-		ModuleOverride: m.ModuleOverride,
-		UnitCost:       m.UnitCost,
-		CreatedAt:      m.CreatedAt,
-		UpdatedAt:      m.UpdatedAt,
+		ID:              m.ID,
+		Channel:         m.Channel,
+		ExtItemID:       m.ExtItemID,
+		ExtSkuCode:      m.ExtSkuCode,
+		ErpCode:         m.ErpCode,
+		Barcode:         m.Barcode,
+		ProductName:     m.ProductName,
+		Spec:            m.Spec,
+		ImageURL:        m.ImageURL,
+		IP:              m.IP,
+		Category:        m.Category,
+		ModuleOverride:  m.ModuleOverride,
+		IsPresale:       m.IsPresale,
+		IsGift:          m.IsGift,
+		UnitCost:        m.UnitCost,
+		OriginalPrice:   m.OriginalPrice,
+		BrandName:       m.BrandName,
+		XhsCategoryName: m.XhsCategoryName,
+		DeliveryMode:    m.DeliveryMode,
+		MetaSource:      m.MetaSource,
+		CatalogSyncedAt: m.CatalogSyncedAt,
+		CreatedAt:       m.CreatedAt,
+		UpdatedAt:       m.UpdatedAt,
 	}
 }
 
@@ -111,7 +134,9 @@ func normalizeSkuMappingModel(in SkuDimMappingIn) (db.SkuDimMapping, error) {
 		IP:             ip,
 		Category:       cat,
 		ModuleOverride: strings.TrimSpace(in.ModuleOverride),
+		IsPresale:      in.IsPresale,
 		UnitCost:       in.UnitCost,
+		MetaSource:     "manual",
 	}, nil
 }
 
@@ -369,7 +394,9 @@ func UpdateSkuMapping(c fiber.Ctx) error {
 		"ip":              rec.IP,
 		"category":        rec.Category,
 		"module_override": rec.ModuleOverride,
+		"is_presale":      rec.IsPresale,
 		"unit_cost":       rec.UnitCost,
+		"meta_source":     "manual",
 	}).Error; err != nil {
 		return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.UpdateFailed, Message: "Update failed", System: err}
 	}
@@ -941,6 +968,286 @@ func DeleteMonthlyTarget(c fiber.Ctx) error {
 		return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.RemoveFailed, Message: "Delete failed", System: err}
 	}
 	return c.JSON(map[string]string{"message": "ok"})
+}
+
+// ==================== Monthly Settlements & KOL CPS Details ====================
+
+type MonthlySettlementIn struct {
+	Channel            string           `json:"channel"              validate:"max=32"`
+	SellerID           string           `json:"seller_id"            validate:"max=64"`
+	Month              string           `json:"month"                validate:"required,len=7"`
+	ServiceFeeActual   *decimal.Decimal `json:"service_fee_actual"   validate:"required" swaggertype:"string"`
+	CommissionActual   *decimal.Decimal `json:"commission_actual"    swaggertype:"string"`
+	GoodsAmountActual  *decimal.Decimal `json:"goods_amount_actual"  swaggertype:"string"`
+	RefundAmountActual *decimal.Decimal `json:"refund_amount_actual" swaggertype:"string"`
+}
+
+type MonthlySettlementOut struct {
+	ID                 uint                    `json:"id"`
+	Channel            string                  `json:"channel"`
+	SellerID           string                  `json:"seller_id"`
+	Month              string                  `json:"month"`
+	BillStatus         db.SettlementBillStatus `json:"bill_status"`
+	Source             string                  `json:"source"`
+	ServiceFeeActual   *decimal.Decimal        `json:"service_fee_actual,omitempty" swaggertype:"string"`
+	CommissionActual   *decimal.Decimal        `json:"commission_actual,omitempty" swaggertype:"string"`
+	GoodsAmountActual  *decimal.Decimal        `json:"goods_amount_actual,omitempty" swaggertype:"string"`
+	RefundAmountActual *decimal.Decimal        `json:"refund_amount_actual,omitempty" swaggertype:"string"`
+	RowCount           int                     `json:"row_count"`
+	SyncedAt           *time.Time              `json:"synced_at,omitempty"`
+	LastError          string                  `json:"last_error,omitempty"`
+	UpdatedAt          time.Time               `json:"updated_at"`
+}
+
+type OrderCpsOut struct {
+	ID                  uint            `json:"id"`
+	Channel             string          `json:"channel"`
+	SellerID            string          `json:"seller_id"`
+	ExtOrderID          string          `json:"ext_order_id"`
+	KolUserID           string          `json:"kol_user_id"`
+	DetailKey           string          `json:"detail_key"`
+	KolUserName         string          `json:"kol_user_name"`
+	DealTotalAmount     decimal.Decimal `json:"deal_total_amount" swaggertype:"string"`
+	ReturnTotalAmount   decimal.Decimal `json:"return_total_amount" swaggertype:"string"`
+	TaxTotalAmount      decimal.Decimal `json:"tax_total_amount" swaggertype:"string"`
+	CarryingTotalAmount decimal.Decimal `json:"carrying_total_amount" swaggertype:"string"`
+	SellerRate          decimal.Decimal `json:"seller_rate" swaggertype:"string"`
+	KolUserRate         decimal.Decimal `json:"kol_user_rate" swaggertype:"string"`
+	KolCommissionAmount decimal.Decimal `json:"kol_commission_amount" swaggertype:"string"`
+	SettleStatus        int             `json:"settle_status"`
+	OrderTime           *time.Time      `json:"order_time,omitempty"`
+	FinishTime          *time.Time      `json:"finish_time,omitempty"`
+	CanSettleTime       *time.Time      `json:"can_settle_time,omitempty"`
+	SettleTime          *time.Time      `json:"settle_time,omitempty"`
+}
+
+func toMonthlySettlementOut(m db.FactSettlementMonthly) MonthlySettlementOut {
+	return MonthlySettlementOut{
+		ID:                 m.ID,
+		Channel:            m.Channel,
+		SellerID:           m.SellerID,
+		Month:              m.Month,
+		BillStatus:         m.BillStatus,
+		Source:             m.Source,
+		ServiceFeeActual:   m.ServiceFeeActual,
+		CommissionActual:   m.CommissionActual,
+		GoodsAmountActual:  m.GoodsAmountActual,
+		RefundAmountActual: m.RefundAmountActual,
+		RowCount:           m.RowCount,
+		SyncedAt:           m.SyncedAt,
+		LastError:          m.LastError,
+		UpdatedAt:          m.UpdatedAt,
+	}
+}
+
+// @Summary		List Monthly Settlements
+// @Description	Lists monthly settlement bills synced from XHS or manually recorded to replace the 6% service fee estimate.
+// @Tags			a-root-revenue-cfg
+// @ID				RevenueCfg__listSettlements
+// @Produce		json
+// @Param			channel	query	string	false	"Channel filter"
+// @Param			month	query	string	false	"Month filter (YYYY-MM)"
+// @Security		Bearer
+// @Success		200	{array}		MonthlySettlementOut
+// @Failure		500	{object}	fext.Fail
+// @Router			/root/api/v1/revenue-cfg/settlements [get]
+func ListMonthlySettlements(c fiber.Ctx) error {
+	q := db.Tx.Model(&db.FactSettlementMonthly{})
+	if ch := strings.TrimSpace(c.Query("channel")); ch != "" {
+		q = q.Where("channel = ?", ch)
+	}
+	if m := strings.TrimSpace(c.Query("month")); m != "" {
+		q = q.Where("month = ?", m)
+	}
+	var rows []db.FactSettlementMonthly
+	if err := q.Order("month desc, channel asc, seller_id asc").Find(&rows).Error; err != nil {
+		return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.OperationFailed, Message: "Failed to list settlements", System: err}
+	}
+	out := make([]MonthlySettlementOut, len(rows))
+	for i, r := range rows {
+		out[i] = toMonthlySettlementOut(r)
+	}
+	return c.JSON(out)
+}
+
+// @Summary		Upsert Monthly Settlement Manually
+// @Description	Manually records or overrides a parsed monthly actual service fee for a (channel, seller_id, month).
+// @Tags			a-root-revenue-cfg
+// @ID				RevenueCfg__upsertSettlement
+// @Accept			json
+// @Produce		json
+// @Param			data	body	MonthlySettlementIn	true	"Monthly settlement values"
+// @Security		Bearer
+// @Success		200	{object}	MonthlySettlementOut
+// @Failure		400	{object}	fext.Fail
+// @Failure		409	{object}	fext.Fail
+// @Failure		500	{object}	fext.Fail
+// @Router			/root/api/v1/revenue-cfg/settlements [put]
+func UpsertMonthlySettlement(c fiber.Ctx) error {
+	d, err := fext.BodyVarser[MonthlySettlementIn](c)
+	if err != nil {
+		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: err.Error()}
+	}
+	month := strings.TrimSpace(d.Month)
+	if _, merr := revenue.DaysInMonth(month); merr != nil {
+		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: "month must be YYYY-MM"}
+	}
+	if d.ServiceFeeActual == nil || d.ServiceFeeActual.IsNegative() {
+		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: "service_fee_actual is required and must be non-negative"}
+	}
+	ch := strings.TrimSpace(d.Channel)
+	if ch == "" {
+		ch = db.ChannelXHS
+	}
+	seller := strings.TrimSpace(d.SellerID)
+	if seller == "" {
+		seller = "manual"
+	}
+
+	// Prevent a pseudo-seller "manual" row from coexisting with synced seller rows in the same (channel, month),
+	// which would cause BuildSettlementIndex to sum manual_fee + synced_fee (double counting).
+	if seller == "manual" {
+		var syncedCount int64
+		if err := db.Tx.Model(&db.FactSettlementMonthly{}).
+			Where("channel = ? AND month = ? AND seller_id <> ?", ch, month, "manual").
+			Count(&syncedCount).Error; err != nil {
+			return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.OperationFailed, Message: "Failed to check existing settlements", System: err}
+		}
+		if syncedCount > 0 {
+			return &fext.Fail{Status: fiber.StatusConflict, Code: internal.RecordConflict, Message: "Synced seller settlement rows already exist for this channel/month; specify seller_id to override without double-counting"}
+		}
+	}
+
+	now := time.Now()
+	fee := d.ServiceFeeActual.Round(2)
+
+	var saved db.FactSettlementMonthly
+	if err := db.Tx.Transaction(func(tx *gorm.DB) error {
+		var existing db.FactSettlementMonthly
+		findErr := tx.Where("channel = ? AND seller_id = ? AND month = ?", ch, seller, month).First(&existing).Error
+		if findErr != nil && findErr != gorm.ErrRecordNotFound {
+			return findErr
+		}
+		if findErr == nil {
+			// Partial update: preserve existing bill metadata (row_count, raw_meta_json, download_url, last_error)
+			// and any optional actual amount fields omitted from this manual override request.
+			updates := map[string]any{
+				"bill_status":        db.SettlementStatusParsed,
+				"source":             "manual",
+				"service_fee_actual": fee,
+				"synced_at":          now,
+				"updated_at":         now,
+			}
+			if d.CommissionActual != nil {
+				v := d.CommissionActual.Round(2)
+				updates["commission_actual"] = v
+			}
+			if d.GoodsAmountActual != nil {
+				v := d.GoodsAmountActual.Round(2)
+				updates["goods_amount_actual"] = v
+			}
+			if d.RefundAmountActual != nil {
+				v := d.RefundAmountActual.Round(2)
+				updates["refund_amount_actual"] = v
+			}
+			if err := tx.Model(&db.FactSettlementMonthly{}).Where("id = ?", existing.ID).Updates(updates).Error; err != nil {
+				return err
+			}
+			return tx.Where("id = ?", existing.ID).First(&saved).Error
+		}
+
+		rec := db.FactSettlementMonthly{
+			Channel:          ch,
+			SellerID:         seller,
+			Month:            month,
+			BillStatus:       db.SettlementStatusParsed,
+			Source:           "manual",
+			ServiceFeeActual: &fee,
+			SyncedAt:         &now,
+		}
+		if d.CommissionActual != nil {
+			v := d.CommissionActual.Round(2)
+			rec.CommissionActual = &v
+		}
+		if d.GoodsAmountActual != nil {
+			v := d.GoodsAmountActual.Round(2)
+			rec.GoodsAmountActual = &v
+		}
+		if d.RefundAmountActual != nil {
+			v := d.RefundAmountActual.Round(2)
+			rec.RefundAmountActual = &v
+		}
+		if err := tx.Create(&rec).Error; err != nil {
+			return err
+		}
+		saved = rec
+		return nil
+	}); err != nil {
+		return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.UpdateFailed, Message: "Failed to save monthly settlement", System: err}
+	}
+	return c.JSON(toMonthlySettlementOut(saved))
+}
+
+// @Summary		List KOL CPS Commission Details
+// @Description	Paginated list of KOL/affiliate CPS settlement details synced from XHS.
+// @Tags			a-root-revenue-cfg
+// @ID				RevenueCfg__listCpsDetails
+// @Produce		json
+// @Param			page		query	int		false	"Page number"	default(1)
+// @Param			size		query	int		false	"Page size"		default(20)
+// @Param			ext_order_id	query	string	false	"Filter by external order ID"
+// @Param			kol_user_id	query	string	false	"Filter by KOL user ID"
+// @Security		Bearer
+// @Success		200	{object}	orms.Page[OrderCpsOut]
+// @Failure		500	{object}	fext.Fail
+// @Router			/root/api/v1/revenue-cfg/cps-details [get]
+func ListOrderCpsDetails(c fiber.Ctx) error {
+	pgn := parsePagination(c)
+	q := db.Tx.Model(&db.FactOrderCps{})
+	if oid := strings.TrimSpace(c.Query("ext_order_id")); oid != "" {
+		q = q.Where("ext_order_id = ?", oid)
+	}
+	if kol := strings.TrimSpace(c.Query("kol_user_id")); kol != "" {
+		q = q.Where("kol_user_id = ?", kol)
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.OperationFailed, Message: "Failed to count CPS details", System: err}
+	}
+	var rows []db.FactOrderCps
+	offset := (pgn.Page - 1) * pgn.Size
+	if err := q.Order("id desc").Offset(offset).Limit(pgn.Size).Find(&rows).Error; err != nil {
+		return &fext.Fail{Status: fiber.StatusInternalServerError, Code: internal.OperationFailed, Message: "Failed to list CPS details", System: err}
+	}
+	out := make([]OrderCpsOut, len(rows))
+	for i, r := range rows {
+		out[i] = OrderCpsOut{
+			ID:                  r.ID,
+			Channel:             r.Channel,
+			SellerID:            r.SellerID,
+			ExtOrderID:          r.ExtOrderID,
+			KolUserID:           r.KolUserID,
+			DetailKey:           r.DetailKey,
+			KolUserName:         r.KolUserName,
+			DealTotalAmount:     r.DealTotalAmount,
+			ReturnTotalAmount:   r.ReturnTotalAmount,
+			TaxTotalAmount:      r.TaxTotalAmount,
+			CarryingTotalAmount: r.CarryingTotalAmount,
+			SellerRate:          r.SellerRate,
+			KolUserRate:         r.KolUserRate,
+			KolCommissionAmount: r.KolCommissionAmount,
+			SettleStatus:        r.SettleStatus,
+			OrderTime:           r.OrderTime,
+			FinishTime:          r.FinishTime,
+			CanSettleTime:       r.CanSettleTime,
+			SettleTime:          r.SettleTime,
+		}
+	}
+	return c.JSON(orms.Page[OrderCpsOut]{
+		Total:   total,
+		Page:    int64(pgn.Page),
+		Content: out,
+	})
 }
 
 func parsePositiveUintParam(c fiber.Ctx, name string) (uint, error) {

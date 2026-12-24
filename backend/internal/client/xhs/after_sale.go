@@ -182,42 +182,60 @@ func (r *ListAfterSaleResp) UnmarshalJSON(data []byte) error {
 
 // AfterSaleSku models an element of skus in afterSale.getAfterSaleDetail.
 type AfterSaleSku struct {
-	ItemID        string      `json:"itemId"`
-	ItemName      string      `json:"itemName"`
-	Image         string      `json:"image"`
-	Price         json.Number `json:"price"`
-	BoughtCount   int         `json:"boughtCount"`
-	AppliedCount  int         `json:"appliedCount"`
-	ReturnedCount int         `json:"returnedCount"`
-	RefundedCount int         `json:"refundedCount"`
-	ReturnPrice   json.Number `json:"returnPrice"`
-	SkuCode       string      `json:"skucode"`
-	Barcode       string      `json:"barcode"`
+	ItemID            string      `json:"itemId"`
+	ItemName          string      `json:"itemName"`
+	Image             string      `json:"image"`
+	Price             json.Number `json:"price"`
+	BoughtCount       int         `json:"boughtCount"`
+	AppliedCount      int         `json:"appliedCount"`
+	ReturnedCount     int         `json:"returnedCount"`
+	RefundedCount     int         `json:"refundedCount"`
+	ReturnPrice       json.Number `json:"returnPrice"`
+	SkuCode           string      `json:"skucode"`
+	Barcode           string      `json:"barcode"`
+	ExchangeItemID    string      `json:"exchangeItemId"`
+	ExchangeItemName  string      `json:"exchangeItemName"`
+	ExchangeItemImage string      `json:"exchangeItemImage"`
+	ExchangeSkuCode   string      `json:"exchangeSkucode"`
+	ExchangeBarcode   string      `json:"exchangeBarcode"`
 }
 
 // AfterSaleDetailResp maps the response of afterSale.getAfterSaleDetail.
 // Monetary fields use json.Number because upstream docs specify "yuan" while OpenAPI schema declares integer.
 type AfterSaleDetailResp struct {
-	ReturnsID               string         `json:"returnsId"`
-	ReturnType              FlexInt        `json:"returnType"`
-	ReasonID                FlexString     `json:"reasonId"`
-	Reason                  string         `json:"reason"`
-	Status                  int            `json:"status"`
-	SubStatus               int            `json:"subStatus"`
-	OrderID                 string         `json:"orderId"`
-	ExchangePackageID       string         `json:"exchangePackageId"`
-	UserID                  string         `json:"userId"`
-	CreatedAt               int64          `json:"createdAt"`
-	RefundTime              int64          `json:"refundTime"`
-	UpdatedAt               int64          `json:"updatedAt"`
-	Refunded                bool           `json:"refunded"`
-	RefundStatus            int            `json:"refundStatus"`
-	RefundFee               json.Number    `json:"refundFee"`
-	ExpectRefundFee         json.Number    `json:"expectRefundFee"`
-	ExpectedRefundAmount    json.Number    `json:"expectedRefundAmount"`
-	ReturnExpressRefundable bool           `json:"returnExpressRefundable"`
-	ReturnExpressRefunded   FlexBool       `json:"returnExpressRefunded"`
-	Skus                    []AfterSaleSku `json:"skus"`
+	ReturnsID                string         `json:"returnsId"`
+	ReturnType               FlexInt        `json:"returnType"`
+	ReasonID                 FlexString     `json:"reasonId"`
+	Reason                   string         `json:"reason"`
+	Status                   int            `json:"status"`
+	SubStatus                int            `json:"subStatus"`
+	OrderID                  string         `json:"orderId"`
+	ExchangePackageID        string         `json:"exchangePackageId"`
+	UserID                   string         `json:"userId"`
+	CreatedAt                int64          `json:"createdAt"`
+	RefundTime               int64          `json:"refundTime"`
+	UpdatedAt                int64          `json:"updatedAt"`
+	FillExpressTime          int64          `json:"fillExpressTime"`
+	ExpressSignTime          int64          `json:"expressSignTime"`
+	AutoReceiveDeadline      int64          `json:"autoReceiveDeadline"`
+	Refunded                 bool           `json:"refunded"`
+	RefundStatus             int            `json:"refundStatus"`
+	RefundFee                json.Number    `json:"refundFee"`
+	ExpectRefundFee          json.Number    `json:"expectRefundFee"`
+	ExpectedRefundAmount     json.Number    `json:"expectedRefundAmount"`
+	ReturnExpressRefundable  bool           `json:"returnExpressRefundable"`
+	ReturnExpressRefunded    FlexBool       `json:"returnExpressRefunded"`
+	ReceiveAbnormalType      FlexInt        `json:"receiveAbnormalType"`
+	ReturnExpressNo          string         `json:"returnExpressNo"`
+	ReturnExpressCompany     string         `json:"returnExpressCompany"`
+	ReturnExpressCompanyCode string         `json:"returnExpressCompanyCode"`
+	ReturnAddress            string         `json:"returnAddress"`
+	ShipNeeded               FlexBool       `json:"shipNeeded"`
+	ProofPhotos              []string       `json:"proofPhotos"`
+	Desc                     string         `json:"desc"`
+	Note                     string         `json:"note"`
+	OpenAddressID            string         `json:"openAddressId"`
+	Skus                     []AfterSaleSku `json:"skus"`
 }
 
 // ListAfterSales calls afterSale.listAfterSaleApi using Config.AfterSaleTimeUnit ("ms" or "s") for startTime/endTime.

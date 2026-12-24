@@ -293,6 +293,67 @@ type fakeDwsRepo struct {
 	persistedRows map[string][]DwsRow // bizDate -> rows
 }
 
+func (f *fakeDwsRepo) ResolveRelatedBizDates(_ context.Context, _ string, dates []string, timeBasis string) ([]string, error) {
+	dateSet := make(map[string]struct{}, len(dates))
+	for _, d := range dates {
+		dateSet[d] = struct{}{}
+	}
+	loc := ShanghaiLocation()
+	extra := make(map[string]struct{})
+	touchedOrders := make(map[string]struct{})
+	orderBizDate := func(o FactOrderSnapshot) string {
+		if timeBasis == TimeBasisOrderTime {
+			if o.OrderTime.IsZero() {
+				return ""
+			}
+			return o.OrderTime.In(loc).Format(dateLayout)
+		}
+		if o.PayTime == nil || o.PayTime.IsZero() {
+			return ""
+		}
+		return o.PayTime.In(loc).Format(dateLayout)
+	}
+	for _, o := range f.orders {
+		bd := orderBizDate(o)
+		if _, ok := dateSet[bd]; ok && o.ExtOrderID != "" {
+			touchedOrders[o.ExtOrderID] = struct{}{}
+		}
+		if o.BatchCompletedAt != nil && !o.BatchCompletedAt.IsZero() {
+			pd := o.BatchCompletedAt.In(loc).Format(dateLayout)
+			if _, ok := dateSet[pd]; ok {
+				if bd != "" {
+					extra[bd] = struct{}{}
+				}
+				if o.ExtOrderID != "" {
+					touchedOrders[o.ExtOrderID] = struct{}{}
+				}
+			}
+		}
+	}
+	for _, r := range f.refunds {
+		if _, ok := touchedOrders[r.ExtOrderID]; !ok {
+			continue
+		}
+		if r.RefundFinishTime != nil && !r.RefundFinishTime.IsZero() {
+			extra[r.RefundFinishTime.In(loc).Format(dateLayout)] = struct{}{}
+		} else if !r.ExtUpdatedAt.IsZero() {
+			extra[r.ExtUpdatedAt.In(loc).Format(dateLayout)] = struct{}{}
+		}
+	}
+	for bd, rows := range f.persistedRows {
+		for _, row := range rows {
+			if _, ok := dateSet[row.ProfitDate]; ok {
+				extra[bd] = struct{}{}
+			}
+		}
+	}
+	out := make([]string, 0, len(extra))
+	for d := range extra {
+		out = append(out, d)
+	}
+	return out, nil
+}
+
 func (f *fakeDwsRepo) LoadOrdersForDates(_ context.Context, _ string, _, _, _ string) ([]FactOrderSnapshot, error) {
 	return f.orders, nil
 }

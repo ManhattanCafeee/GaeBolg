@@ -59,6 +59,11 @@ const (
 	DefaultPageSize  = 20
 	MaxPageSize      = 200
 	MaxRangeDays     = 366
+
+	// V9.6 draw settlement kinds and unsettled official-draw profit date sentinel.
+	DrawKindOfficial            = "official"
+	DrawKindSelfMade            = "self_made"
+	UnsettledProfitDateSentinel = "9999-12-31"
 )
 
 // Standard 7 refund reason labels matching db/dim_mapping.go and the prototype.
@@ -86,20 +91,47 @@ var AllMetricKeys = []MetricKey{
 	MetricGapAttr,
 }
 
-// DrawModules are mini-program lottery/draw business modules (Phase 2).
+// DrawModules are mini-program lottery/draw business modules (supporting both plain and prefixed module names).
 var DrawModules = map[string]struct{}{
-	"一番赏": {},
-	"盲盒机": {},
-	"吃谷机": {},
+	"一番赏":     {},
+	"盲盒机":     {},
+	"吃谷机":     {},
+	"小程序一番赏":  {},
+	"小程序盲盒机":  {},
+	"小程序吃谷机":  {},
+	"小程序官方抽赏": {},
+	"小程序自制抽赏": {},
 }
 
 // DrawModuleList enumerates the canonical draw-game modules for SQL IN filters.
-var DrawModuleList = []string{"一番赏", "盲盒机", "吃谷机"}
+var DrawModuleList = []string{"一番赏", "盲盒机", "吃谷机", "小程序一番赏", "小程序盲盒机", "小程序吃谷机", "小程序官方抽赏", "小程序自制抽赏"}
 
 // IsDrawModule reports whether module belongs to the draw-game modules.
 func IsDrawModule(module string) bool {
 	_, ok := DrawModules[module]
 	return ok
+}
+
+// IsPresaleModule reports whether module name denotes presale or mixed presale/spot.
+func IsPresaleModule(module string) bool {
+	return len(module) > 0 && containsSubstring(module, "预售")
+}
+
+// IsMixedModule reports whether module name denotes a mixed presale/spot module.
+func IsMixedModule(module string) bool {
+	return containsSubstring(module, "/") || containsSubstring(module, "混合")
+}
+
+func containsSubstring(s, sub string) bool {
+	if len(sub) == 0 {
+		return true
+	}
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
 }
 
 // DefaultControllableReasons marks the 3 product/fulfillment controllable refund reasons.
@@ -156,7 +188,7 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 		Formula:          "营业额 − 退款金额；扣退款后的营收口径",
 		Cycle:            "查询时间区间累计",
 		Source:           "订单明细 + 退款流水派生",
-		Note:             "退款按退款完成日归期、不含运费退款",
+		Note:             "退款按退款完成日归期、不含运费退款；V9.6 口径下预售、混合单、抽赏（官方赏/自制赏）均按支付日实时计入营收，仅毛利按行剔除预售与未完售官方赏",
 	},
 	MetricRevenue: {
 		Key:              MetricRevenue,
@@ -243,10 +275,10 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 		Additive:         true,
 		SupportsProducts: false,
 		AllowedDims:      []string{DimChannel},
-		Formula:          "第三方平台净营业额 × 配置费率（小红书默认 6%）；自营小程序为 0",
+		Formula:          "第三方平台优先取月度结算单真实服务费（按查询自然日折算），未出账月份按净营业额 × 配置费率（默认 6%）估算；自营小程序为 0",
 		Cycle:            "查询时间区间累计",
-		Source:           "按净营业额费率估算（Phase 1）",
-		Note:             "仅按渠道拆分，不做商品分摊；标记 estimated=true",
+		Source:           "月度结算单 / 费率估算",
+		Note:             "仅按渠道拆分，不做商品分摊；全部查询月份均有已解析月结单时 estimated=false，否则 estimated=true",
 	},
 	MetricGrossProfit: {
 		Key:              MetricGrossProfit,
@@ -258,14 +290,14 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 		Additive:         true,
 		SupportsProducts: true,
 		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
-		Formula:          "净营业额 − 净售出件数 × SKU 单位成本",
-		Cycle:            "查询时间区间累计",
+		Formula:          "可核算范围（现售非预售 + 自制赏 + 完售日在区间的官方赏）净营业额 − 净售出件数 × SKU 单位成本",
+		Cycle:            "按 profit_date 归期 · 查询区间累计",
 		Source:           "订单与退款明细 + SKU 成本映射",
-		Note:             "若查询范围内存在未维护单位成本的 SKU，返回 null 并标记 pending_definition=true",
+		Note:             "V9.6 口径：① 预售商品与混合单中的预售行不计毛利，混合单现货行照常计；② 官方赏按整套完售日 profit_date 归期，未完售挂待核算；③ 可核算范围内缺单位成本时返回 null 并标记 pending_definition=true",
 	},
 	MetricDrawRepurchaseRate: {
 		Key:              MetricDrawRepurchaseRate,
-		Name:             "抽赏复购率",
+		Name:             "抽赏复购订单占比",
 		Type:             "ratio",
 		Format:           "percent",
 		Direction:        "positive",
@@ -273,10 +305,10 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 		Additive:         false,
 		SupportsProducts: true,
 		AllowedDims:      []string{DimIP, DimModule},
-		Formula:          "一番赏 / 盲盒机 / 吃谷机的复购订单数 ÷ 抽赏模块支付订单数",
+		Formula:          "一番赏 / 盲盒机 / 吃谷机的复购订单数 ÷ 这三个模块的支付订单数",
 		Cycle:            "查询时间区间计算",
 		Source:           "企业私有网站（小程序）订单明细",
-		Note:             "仅适用于抽赏玩法模块（Phase 2）；纯小红书渠道返回 null（reason=no_draw_channel）",
+		Note:             "订单维度占比，非用户去重复购率；仅统计抽赏模块，纯小红书渠道返回 null（reason=no_draw_channel）",
 	},
 	MetricGapAttr: {
 		Key:              MetricGapAttr,
@@ -366,6 +398,7 @@ type Filter struct {
 	Modules      []string `json:"modules,omitempty"`
 	IPs          []string `json:"ips,omitempty"`
 	Categories   []string `json:"categories,omitempty"`
+	CleanMode    bool     `json:"clean_mode,omitempty"` // V9.6: exclude presale lines and open official-draw batches without changing module selection
 }
 
 // ResolvedFilter is a validated, normalized Filter with expanded date lists.
@@ -382,6 +415,7 @@ type ResolvedFilter struct {
 	Modules      []string
 	IPs          []string
 	Categories   []string
+	CleanMode    bool
 }
 
 // DateWindow returns a sub-window query descriptor.
@@ -393,12 +427,24 @@ type DateWindow struct {
 
 // --- Summary DTOs ---
 
+// GrossProfitCoverage summarizes V9.6 payment-cohort gross profit eligibility and coverage.
+type GrossProfitCoverage struct {
+	EligibleNetRevenue decimal.Decimal  `json:"eligible_net_revenue" swaggertype:"string"`
+	PendingNetRevenue  decimal.Decimal  `json:"pending_net_revenue" swaggertype:"string"`
+	CoverageRate       *decimal.Decimal `json:"coverage_rate" swaggertype:"string"`
+	CohortGrossProfit  *decimal.Decimal `json:"cohort_gross_profit" swaggertype:"string"`
+	CohortMarginRate   *decimal.Decimal `json:"cohort_margin_rate" swaggertype:"string"`
+	CostComplete       bool             `json:"cost_complete"`
+}
+
 type SummaryOut struct {
-	Period         DateWindow   `json:"period"`
-	ComparePeriod  DateWindow   `json:"compare_period"`
-	LengthMismatch bool         `json:"length_mismatch"`
-	Stage          string       `json:"stage"`
-	Metrics        []MetricCard `json:"metrics"`
+	Period              DateWindow           `json:"period"`
+	ComparePeriod       DateWindow           `json:"compare_period"`
+	LengthMismatch      bool                 `json:"length_mismatch"`
+	Stage               string               `json:"stage"`
+	CleanMode           bool                 `json:"clean_mode"`
+	Metrics             []MetricCard         `json:"metrics"`
+	GrossProfitCoverage *GrossProfitCoverage `json:"gross_profit_coverage,omitempty"`
 }
 
 type MetricCard struct {
@@ -673,27 +719,105 @@ type FiltersOut struct {
 	MaxDate    string   `json:"max_date"`
 }
 
+// --- Presale & Draw Sub-View DTOs (V9.6) ---
+
+// MiniCardOut represents one KPI card in the V9.6 Presale or Draw sub-views.
+type MiniCardOut struct {
+	Key               string           `json:"key"`
+	Title             string           `json:"title"`
+	Format            string           `json:"format"` // money | int | percent
+	Value             *decimal.Decimal `json:"value" swaggertype:"string"`
+	PrevValue         *decimal.Decimal `json:"prev_value" swaggertype:"string"`
+	Delta             *decimal.Decimal `json:"delta" swaggertype:"string"`
+	ChangeRate        *decimal.Decimal `json:"change_rate,omitempty" swaggertype:"string"`
+	PPChange          *decimal.Decimal `json:"pp_change,omitempty" swaggertype:"string"`
+	HasSample         bool             `json:"has_sample"`
+	PendingDefinition bool             `json:"pending_definition,omitempty"`
+	Note              string           `json:"note,omitempty"`
+	Formula           string           `json:"formula,omitempty"`
+}
+
+// PresaleItemStat represents one ranked row in Presale breakdowns or Pure-vs-Mixed comparison.
+type PresaleItemStat struct {
+	Name      string          `json:"name"`
+	Sub       string          `json:"sub,omitempty"`
+	Value     decimal.Decimal `json:"value" swaggertype:"string"`
+	PrevValue decimal.Decimal `json:"prev_value" swaggertype:"string"`
+	Share     decimal.Decimal `json:"share" swaggertype:"string"`
+}
+
+// PresaleOverviewOut bundles all KPIs and charts for the V9.6 Presale Operations sub-view.
+type PresaleOverviewOut struct {
+	Period        DateWindow        `json:"period"`
+	ComparePeriod DateWindow        `json:"compare_period"`
+	HasData       bool              `json:"has_data"`
+	Cards         []MiniCardOut     `json:"cards"`
+	TrendCurrent  []TrendPoint      `json:"trend_current"`
+	TrendCompare  []TrendPoint      `json:"trend_compare"`
+	ByModule      []PresaleItemStat `json:"by_module"`
+	ByChannel     []PresaleItemStat `json:"by_channel"`
+	TopProducts   []PresaleItemStat `json:"top_products"`
+	PureVsMixed   []PresaleItemStat `json:"pure_vs_mixed"`
+	ProfitNote    string            `json:"profit_note"`
+}
+
+// DrawKindRow represents one (module, draw_kind) row in the V9.6 Official vs Self-Made table.
+type DrawKindRow struct {
+	Module           string           `json:"module"`
+	DrawKind         string           `json:"draw_kind"`       // official | self_made
+	DrawKindLabel    string           `json:"draw_kind_label"` // 官方赏 | 自制赏
+	NetRevenue       decimal.Decimal  `json:"net_revenue" swaggertype:"string"`
+	RecognizedProfit *decimal.Decimal `json:"recognized_profit" swaggertype:"string"`
+	WaitingNetRev    decimal.Decimal  `json:"waiting_net_revenue" swaggertype:"string"`
+	StatusLabel      string           `json:"status_label"` // 实时计 | 整套已抽完 | 等整套抽完
+	Settled          bool             `json:"settled"`
+}
+
+// DrawOverviewOut bundles all KPIs, Official/Self-Made summary, table, and trend for the V9.6 Draw Operations sub-view.
+type DrawOverviewOut struct {
+	Period                DateWindow       `json:"period"`
+	ComparePeriod         DateWindow       `json:"compare_period"`
+	HasData               bool             `json:"has_data"`
+	Cards                 []MiniCardOut    `json:"cards"`
+	OfficialNetRevenue    decimal.Decimal  `json:"official_net_revenue" swaggertype:"string"`
+	SelfMadeNetRevenue    decimal.Decimal  `json:"self_made_net_revenue" swaggertype:"string"`
+	OfficialRecognizedGP  *decimal.Decimal `json:"official_recognized_gp" swaggertype:"string"`
+	OfficialWaitingNetRev decimal.Decimal  `json:"official_waiting_net_revenue" swaggertype:"string"`
+	SelfMadeRecognizedGP  *decimal.Decimal `json:"self_made_recognized_gp" swaggertype:"string"`
+	Table                 []DrawKindRow    `json:"table"`
+	TrendCurrent          []TrendPoint     `json:"trend_current"`
+	TrendCompare          []TrendPoint     `json:"trend_compare"`
+	Note                  string           `json:"note"`
+}
+
 // --- Persistence / Repository Transfer Models (decoupled from internal/db) ---
 
 // DwsRow mirrors one row of dws_revenue_daily.
 type DwsRow struct {
-	BizDate          string
-	Channel          string
-	Stage            string
-	Module           string
-	IP               string
-	Category         string
-	ProductKey       string
-	ProductName      string
-	PaidOrders       int
-	RepurchaseOrders int
-	UnitsSold        int
-	Revenue          decimal.Decimal
-	RefundOrders     int
-	RefundUnits      int
-	RefundAmount     decimal.Decimal
-	GrossProfit      *decimal.Decimal
-	ServiceFeeEst    decimal.Decimal
+	BizDate            string
+	Channel            string
+	Stage              string
+	Module             string
+	IP                 string
+	Category           string
+	ProductKey         string
+	IsPresale          bool
+	IsMixed            bool
+	DrawKind           string
+	ProfitDate         string
+	ProductName        string
+	PaidOrders         int
+	ConfirmedOrders    int
+	PrePaidOrders      int
+	PreConfirmedOrders int
+	RepurchaseOrders   int
+	UnitsSold          int
+	Revenue            decimal.Decimal
+	RefundOrders       int
+	RefundUnits        int
+	RefundAmount       decimal.Decimal
+	GrossProfit        *decimal.Decimal
+	ServiceFeeEst      decimal.Decimal
 }
 
 // SkuCostKey uniquely identifies a SKU cost entry within a channel.
@@ -704,16 +828,20 @@ type SkuCostKey struct {
 
 // FactOrderSnapshot holds order header + lines needed to build dws_revenue_daily.
 type FactOrderSnapshot struct {
-	Channel      string
-	ExtOrderID   string
-	Module       string
-	Stage        string
-	OrderTime    time.Time
-	PayTime      *time.Time
-	GoodsAmount  decimal.Decimal
-	IsPaid       bool
-	IsRepurchase bool
-	Items        []FactOrderItemSnapshot
+	Channel          string
+	ExtOrderID       string
+	Module           string
+	Stage            string
+	OrderTime        time.Time
+	PayTime          *time.Time
+	GoodsAmount      decimal.Decimal
+	IsPaid           bool
+	IsConfirmed      bool
+	IsMixedOrder     bool
+	IsRepurchase     bool
+	DrawKind         string
+	BatchCompletedAt *time.Time
+	Items            []FactOrderItemSnapshot
 }
 
 type FactOrderItemSnapshot struct {
@@ -724,10 +852,11 @@ type FactOrderItemSnapshot struct {
 	Category         string
 	Quantity         int
 	PaidAmount       decimal.Decimal
+	IsPresale        bool
 	UnitCostSnapshot *decimal.Decimal
 }
 
-// FactRefundSnapshot holds refund header + lines + parent module needed to build dws_revenue_daily.
+// FactRefundSnapshot holds refund header + lines + parent order metadata needed to build dws_revenue_daily.
 type FactRefundSnapshot struct {
 	Channel           string
 	ExtRefundID       string
@@ -735,6 +864,9 @@ type FactRefundSnapshot struct {
 	Module            string // joined from parent fact_orders.module
 	Stage             string
 	IsRefunded        bool
+	IsMixedOrder      bool
+	DrawKind          string
+	BatchCompletedAt  *time.Time
 	RefundFinishTime  *time.Time
 	ExtUpdatedAt      time.Time
 	RefundGoodsAmount decimal.Decimal
@@ -749,6 +881,7 @@ type FactRefundItemSnapshot struct {
 	Category     string
 	RefundedQty  int
 	RefundAmount decimal.Decimal
+	IsPresale    bool
 }
 
 // MonthlyTargetRow mirrors one row of monthly_targets.
@@ -759,6 +892,15 @@ type MonthlyTargetRow struct {
 	PlanName     string
 	Source       string
 	SyncedAt     *time.Time
+}
+
+// MonthlySettlementRow mirrors one parsed row of fact_settlement_monthly used for actual platform service fees.
+type MonthlySettlementRow struct {
+	Month            string
+	Channel          string
+	SellerID         string
+	BillStatus       string
+	ServiceFeeActual *decimal.Decimal
 }
 
 // RefundAnalysisFactRow represents one filtered refund record (or filtered item slice) for refund-analysis.
@@ -781,6 +923,7 @@ type DwsQuery struct {
 	Modules    []string
 	IPs        []string
 	Categories []string
+	CleanMode  bool
 }
 
 // CountQuery specifies filter and optional grouping for exact distinct order/refund counting.
@@ -792,12 +935,17 @@ type CountQuery struct {
 	Modules          []string
 	IPs              []string
 	Categories       []string
+	CleanMode        bool
 	RevenueTimeBasis string
 	GroupBy          string // "" (total) | "date" | "channel" | "module" | "ip" | "category"
 }
 
 // DwsRepository abstracts DWD reads and atomic DWS writes for DwsRebuilder.
 type DwsRepository interface {
+	// ResolveRelatedBizDates discovers additional biz_dates impacted when rebuilding dates
+	// (e.g., orders whose batch_completed_at/profit_date falls in dates, existing DWS rows with
+	// profit_date in dates, and descendant refunds of orders touched by dates).
+	ResolveRelatedBizDates(ctx context.Context, channel string, dates []string, timeBasis string) ([]string, error)
 	LoadOrdersForDates(ctx context.Context, channel string, startDate, endDate, timeBasis string) ([]FactOrderSnapshot, error)
 	LoadRefundsForDates(ctx context.Context, channel string, startDate, endDate string) ([]FactRefundSnapshot, error)
 	LoadSkuUnitCosts(ctx context.Context, channel string) (map[SkuCostKey]decimal.Decimal, error)
@@ -810,13 +958,22 @@ type DrawOrderCount struct {
 	RepurchaseOrders int
 }
 
+// PresaleOrderCount holds exact distinct paid and confirmed order counts for orders containing presale lines.
+type PresaleOrderCount struct {
+	PaidOrders      int
+	ConfirmedOrders int
+}
+
 // Repository abstracts read queries required by Engine.
 type Repository interface {
 	ListDwsRows(ctx context.Context, q DwsQuery) ([]DwsRow, error)
+	ListOfficialDrawWaitingRows(ctx context.Context, q DwsQuery) ([]DwsRow, error)
 	CountPaidOrders(ctx context.Context, q CountQuery) (map[string]int, error)
 	CountRefundOrders(ctx context.Context, q CountQuery) (map[string]int, error)
 	CountDrawOrders(ctx context.Context, q CountQuery) (map[string]DrawOrderCount, error)
+	CountPresaleOrders(ctx context.Context, q CountQuery) (PresaleOrderCount, error)
 	ListRefundAnalysisRows(ctx context.Context, q DwsQuery) ([]RefundAnalysisFactRow, error)
 	ListMonthlyTargets(ctx context.Context, fromMonth, toMonth string, channels []string) ([]MonthlyTargetRow, error)
+	ListMonthlySettlements(ctx context.Context, fromMonth, toMonth string, channels []string) ([]MonthlySettlementRow, error)
 	GetFilterOptions(ctx context.Context, allowedChannels []string) (*FiltersOut, error)
 }

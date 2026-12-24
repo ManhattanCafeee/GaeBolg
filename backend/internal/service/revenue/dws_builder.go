@@ -47,6 +47,23 @@ func (b *DwsRebuilder) RebuildDates(ctx context.Context, channel string, dates [
 		return 0, nil
 	}
 
+	// Expand rebuild scope with any prior/descendant biz_dates linked via profit_date (batch_completed_at)
+	// or refunds of touched orders so cross-month official draw completion and order metadata updates
+	// never leave stale profit_date/draw_kind rows in dws_revenue_daily.
+	extraDates, err := b.repo.ResolveRelatedBizDates(ctx, channel, uniqueDates, b.cfg.timeBasis())
+	if err != nil {
+		return 0, fmt.Errorf("resolve related biz dates for %s: %w", channel, err)
+	}
+	if len(extraDates) > 0 {
+		combined := make([]string, 0, len(uniqueDates)+len(extraDates))
+		combined = append(combined, uniqueDates...)
+		combined = append(combined, extraDates...)
+		uniqueDates, err = normalizeSortedDates(combined)
+		if err != nil {
+			return 0, fmt.Errorf("normalize expanded biz dates: %w", err)
+		}
+	}
+
 	skuCosts, err := b.repo.LoadSkuUnitCosts(ctx, channel)
 	if err != nil {
 		return 0, fmt.Errorf("load sku unit costs for %s: %w", channel, err)
@@ -92,21 +109,54 @@ type dwsBucketKey struct {
 	IP         string
 	Category   string
 	ProductKey string
+	IsPresale  bool
+	IsMixed    bool
+	DrawKind   string
+	ProfitDate string
 }
 
 type dwsBucketAcc struct {
-	key              dwsBucketKey
-	productName      string
-	paidOrderIDs     map[string]struct{}
-	repurchaseOrdIDs map[string]struct{}
-	refundOrdIDs     map[string]struct{}
-	unitsSold        int
-	revenue          decimal.Decimal
-	refundUnits      int
-	refundAmount     decimal.Decimal
-	netCOGS          decimal.Decimal
-	hasActivity      bool
-	allCostKnown     bool
+	key                dwsBucketKey
+	productName        string
+	paidOrderIDs       map[string]struct{}
+	confirmedOrderIDs  map[string]struct{}
+	prePaidOrderIDs    map[string]struct{}
+	preConfirmOrderIDs map[string]struct{}
+	repurchaseOrdIDs   map[string]struct{}
+	refundOrdIDs       map[string]struct{}
+	unitsSold          int
+	revenue            decimal.Decimal
+	refundUnits        int
+	refundAmount       decimal.Decimal
+	netCOGS            decimal.Decimal
+	hasActivity        bool
+	allCostKnown       bool
+}
+
+func inferDrawKind(drawKind, module string) string {
+	if drawKind != "" {
+		return drawKind
+	}
+	if !IsDrawModule(module) {
+		return ""
+	}
+	if containsSubstring(module, "官方") {
+		return DrawKindOfficial
+	}
+	return DrawKindSelfMade
+}
+
+func resolveProfitDate(bizDate string, isPresale bool, drawKind string, batchCompletedAt *time.Time, loc *time.Location) string {
+	if isPresale {
+		return ""
+	}
+	if drawKind == DrawKindOfficial {
+		if batchCompletedAt != nil && !batchCompletedAt.IsZero() {
+			return batchCompletedAt.In(loc).Format(dateLayout)
+		}
+		return UnsettledProfitDateSentinel
+	}
+	return bizDate
 }
 
 // BuildDwsRows aggregates normalized order and refund facts into deterministic DwsRow records.
@@ -126,12 +176,15 @@ func BuildDwsRows(
 		acc, ok := buckets[k]
 		if !ok {
 			acc = &dwsBucketAcc{
-				key:              k,
-				productName:      productName,
-				paidOrderIDs:     make(map[string]struct{}),
-				repurchaseOrdIDs: make(map[string]struct{}),
-				refundOrdIDs:     make(map[string]struct{}),
-				allCostKnown:     true,
+				key:                k,
+				productName:        productName,
+				paidOrderIDs:       make(map[string]struct{}),
+				confirmedOrderIDs:  make(map[string]struct{}),
+				prePaidOrderIDs:    make(map[string]struct{}),
+				preConfirmOrderIDs: make(map[string]struct{}),
+				repurchaseOrdIDs:   make(map[string]struct{}),
+				refundOrdIDs:       make(map[string]struct{}),
+				allCostKnown:       true,
 			}
 			buckets[k] = acc
 		}
@@ -168,8 +221,12 @@ func BuildDwsRows(
 		stage := normalizeStage(o.Stage)
 		module := nonEmptyOr(o.Module, DefaultModuleUnknown)
 		isDrawRepurchase := o.IsRepurchase && IsDrawModule(module)
+		drawKind := inferDrawKind(o.DrawKind, module)
 
 		if len(o.Items) == 0 {
+			isMixed := o.IsMixedOrder || IsMixedModule(module)
+			isPresale := IsPresaleModule(module) && !isMixed
+			profitDate := resolveProfitDate(bizDate, isPresale, drawKind, o.BatchCompletedAt, loc)
 			k := dwsBucketKey{
 				BizDate:    bizDate,
 				Channel:    o.Channel,
@@ -178,10 +235,23 @@ func BuildDwsRows(
 				IP:         DefaultDimUnknown,
 				Category:   DefaultDimUnknown,
 				ProductKey: UnmappedProductKey,
+				IsPresale:  isPresale,
+				IsMixed:    isMixed,
+				DrawKind:   drawKind,
+				ProfitDate: profitDate,
 			}
 			acc := getBucket(k, UnmappedProductName)
 			if o.ExtOrderID != "" {
 				acc.paidOrderIDs[o.ExtOrderID] = struct{}{}
+				if o.IsConfirmed {
+					acc.confirmedOrderIDs[o.ExtOrderID] = struct{}{}
+				}
+				if isPresale {
+					acc.prePaidOrderIDs[o.ExtOrderID] = struct{}{}
+					if o.IsConfirmed {
+						acc.preConfirmOrderIDs[o.ExtOrderID] = struct{}{}
+					}
+				}
 				if isDrawRepurchase {
 					acc.repurchaseOrdIDs[o.ExtOrderID] = struct{}{}
 				}
@@ -191,6 +261,17 @@ func BuildDwsRows(
 			acc.allCostKnown = false
 			continue
 		}
+
+		// Determine if order is mixed based on header flag or line composition.
+		hasPresaleLine, hasSpotLine := false, false
+		for _, it := range o.Items {
+			if it.IsPresale {
+				hasPresaleLine = true
+			} else {
+				hasSpotLine = true
+			}
+		}
+		isMixed := o.IsMixedOrder || (hasPresaleLine && hasSpotLine)
 
 		weights := make([]decimal.Decimal, len(o.Items))
 		qtys := make([]int, len(o.Items))
@@ -202,6 +283,7 @@ func BuildDwsRows(
 
 		for i, it := range o.Items {
 			prodKey, prodName := resolveProductIdentity(it.ExtItemID, it.ExtSkuCode, it.ProductName)
+			profitDate := resolveProfitDate(bizDate, it.IsPresale, drawKind, o.BatchCompletedAt, loc)
 			k := dwsBucketKey{
 				BizDate:    bizDate,
 				Channel:    o.Channel,
@@ -210,10 +292,27 @@ func BuildDwsRows(
 				IP:         nonEmptyOr(it.IP, DefaultDimUnknown),
 				Category:   nonEmptyOr(it.Category, DefaultDimUnknown),
 				ProductKey: prodKey,
+				IsPresale:  it.IsPresale,
+				IsMixed:    isMixed,
+				DrawKind:   drawKind,
+				ProfitDate: profitDate,
 			}
 			acc := getBucket(k, prodName)
 			if o.ExtOrderID != "" {
-				acc.paidOrderIDs[o.ExtOrderID] = struct{}{}
+				// V9.5 P0 #4: For mixed orders, attach order-level counts to spot lines only so global totals never double-count;
+				// track presale-containing orders separately in pre_paid_orders / pre_confirmed_orders.
+				if !(isMixed && it.IsPresale) {
+					acc.paidOrderIDs[o.ExtOrderID] = struct{}{}
+					if o.IsConfirmed {
+						acc.confirmedOrderIDs[o.ExtOrderID] = struct{}{}
+					}
+				}
+				if it.IsPresale {
+					acc.prePaidOrderIDs[o.ExtOrderID] = struct{}{}
+					if o.IsConfirmed {
+						acc.preConfirmOrderIDs[o.ExtOrderID] = struct{}{}
+					}
+				}
 				if isDrawRepurchase {
 					acc.repurchaseOrdIDs[o.ExtOrderID] = struct{}{}
 				}
@@ -222,11 +321,15 @@ func BuildDwsRows(
 			acc.revenue = acc.revenue.Add(allocs[i])
 			acc.hasActivity = true
 
-			cost, ok := lookupUnitCost(skuCosts, it.ExtItemID, it.ExtSkuCode, it.UnitCostSnapshot)
-			if !ok {
+			if it.IsPresale {
 				acc.allCostKnown = false
 			} else {
-				acc.netCOGS = acc.netCOGS.Add(cost.Mul(decimal.NewFromInt(int64(it.Quantity))))
+				cost, ok := lookupUnitCost(skuCosts, it.ExtItemID, it.ExtSkuCode, it.UnitCostSnapshot)
+				if !ok {
+					acc.allCostKnown = false
+				} else {
+					acc.netCOGS = acc.netCOGS.Add(cost.Mul(decimal.NewFromInt(int64(it.Quantity))))
+				}
 			}
 		}
 	}
@@ -254,12 +357,16 @@ func BuildDwsRows(
 
 		stage := normalizeStage(r.Stage)
 		module := nonEmptyOr(r.Module, DefaultModuleUnknown)
+		drawKind := inferDrawKind(r.DrawKind, module)
 		orderKey := r.ExtOrderID
 		if orderKey == "" {
 			orderKey = r.ExtRefundID
 		}
 
 		if len(r.Items) == 0 {
+			isMixed := r.IsMixedOrder || IsMixedModule(module)
+			isPresale := IsPresaleModule(module) && !isMixed
+			profitDate := resolveProfitDate(bizDate, isPresale, drawKind, r.BatchCompletedAt, loc)
 			k := dwsBucketKey{
 				BizDate:    bizDate,
 				Channel:    r.Channel,
@@ -268,6 +375,10 @@ func BuildDwsRows(
 				IP:         DefaultDimUnknown,
 				Category:   DefaultDimUnknown,
 				ProductKey: UnmappedProductKey,
+				IsPresale:  isPresale,
+				IsMixed:    isMixed,
+				DrawKind:   drawKind,
+				ProfitDate: profitDate,
 			}
 			acc := getBucket(k, UnmappedProductName)
 			if orderKey != "" {
@@ -279,6 +390,16 @@ func BuildDwsRows(
 			continue
 		}
 
+		hasPresaleLine, hasSpotLine := false, false
+		for _, it := range r.Items {
+			if it.IsPresale {
+				hasPresaleLine = true
+			} else {
+				hasSpotLine = true
+			}
+		}
+		isMixed := r.IsMixedOrder || (hasPresaleLine && hasSpotLine)
+
 		weights := make([]decimal.Decimal, len(r.Items))
 		qtys := make([]int, len(r.Items))
 		for i, it := range r.Items {
@@ -289,6 +410,7 @@ func BuildDwsRows(
 
 		for i, it := range r.Items {
 			prodKey, prodName := resolveProductIdentity(it.ExtItemID, it.ExtSkuCode, it.ProductName)
+			profitDate := resolveProfitDate(bizDate, it.IsPresale, drawKind, r.BatchCompletedAt, loc)
 			k := dwsBucketKey{
 				BizDate:    bizDate,
 				Channel:    r.Channel,
@@ -297,6 +419,10 @@ func BuildDwsRows(
 				IP:         nonEmptyOr(it.IP, DefaultDimUnknown),
 				Category:   nonEmptyOr(it.Category, DefaultDimUnknown),
 				ProductKey: prodKey,
+				IsPresale:  it.IsPresale,
+				IsMixed:    isMixed,
+				DrawKind:   drawKind,
+				ProfitDate: profitDate,
 			}
 			acc := getBucket(k, prodName)
 			if orderKey != "" {
@@ -306,11 +432,15 @@ func BuildDwsRows(
 			acc.refundAmount = acc.refundAmount.Add(allocs[i])
 			acc.hasActivity = true
 
-			cost, ok := lookupUnitCost(skuCosts, it.ExtItemID, it.ExtSkuCode, nil)
-			if !ok {
+			if it.IsPresale {
 				acc.allCostKnown = false
 			} else {
-				acc.netCOGS = acc.netCOGS.Sub(cost.Mul(decimal.NewFromInt(int64(it.RefundedQty))))
+				cost, ok := lookupUnitCost(skuCosts, it.ExtItemID, it.ExtSkuCode, nil)
+				if !ok {
+					acc.allCostKnown = false
+				} else {
+					acc.netCOGS = acc.netCOGS.Sub(cost.Mul(decimal.NewFromInt(int64(it.RefundedQty))))
+				}
 			}
 		}
 	}
@@ -325,29 +455,36 @@ func BuildDwsRows(
 		serviceFee := netRev.Mul(feeRate).Round(2)
 
 		var gp *decimal.Decimal
-		if acc.hasActivity && acc.allCostKnown {
+		if !acc.key.IsPresale && acc.hasActivity && acc.allCostKnown {
 			val := netRev.Sub(acc.netCOGS).Round(2)
 			gp = &val
 		}
 
 		out = append(out, DwsRow{
-			BizDate:          acc.key.BizDate,
-			Channel:          acc.key.Channel,
-			Stage:            acc.key.Stage,
-			Module:           acc.key.Module,
-			IP:               acc.key.IP,
-			Category:         acc.key.Category,
-			ProductKey:       acc.key.ProductKey,
-			ProductName:      acc.productName,
-			PaidOrders:       len(acc.paidOrderIDs),
-			RepurchaseOrders: len(acc.repurchaseOrdIDs),
-			UnitsSold:        acc.unitsSold,
-			Revenue:          rev,
-			RefundOrders:     len(acc.refundOrdIDs),
-			RefundUnits:      acc.refundUnits,
-			RefundAmount:     rfd,
-			GrossProfit:      gp,
-			ServiceFeeEst:    serviceFee,
+			BizDate:            acc.key.BizDate,
+			Channel:            acc.key.Channel,
+			Stage:              acc.key.Stage,
+			Module:             acc.key.Module,
+			IP:                 acc.key.IP,
+			Category:           acc.key.Category,
+			ProductKey:         acc.key.ProductKey,
+			IsPresale:          acc.key.IsPresale,
+			IsMixed:            acc.key.IsMixed,
+			DrawKind:           acc.key.DrawKind,
+			ProfitDate:         acc.key.ProfitDate,
+			ProductName:        acc.productName,
+			PaidOrders:         len(acc.paidOrderIDs),
+			ConfirmedOrders:    len(acc.confirmedOrderIDs),
+			PrePaidOrders:      len(acc.prePaidOrderIDs),
+			PreConfirmedOrders: len(acc.preConfirmOrderIDs),
+			RepurchaseOrders:   len(acc.repurchaseOrdIDs),
+			UnitsSold:          acc.unitsSold,
+			Revenue:            rev,
+			RefundOrders:       len(acc.refundOrdIDs),
+			RefundUnits:        acc.refundUnits,
+			RefundAmount:       rfd,
+			GrossProfit:        gp,
+			ServiceFeeEst:      serviceFee,
 		})
 	}
 
@@ -371,7 +508,19 @@ func BuildDwsRows(
 		if a.Category != b.Category {
 			return a.Category < b.Category
 		}
-		return a.ProductKey < b.ProductKey
+		if a.ProductKey != b.ProductKey {
+			return a.ProductKey < b.ProductKey
+		}
+		if a.IsPresale != b.IsPresale {
+			return !a.IsPresale && b.IsPresale
+		}
+		if a.IsMixed != b.IsMixed {
+			return !a.IsMixed && b.IsMixed
+		}
+		if a.DrawKind != b.DrawKind {
+			return a.DrawKind < b.DrawKind
+		}
+		return a.ProfitDate < b.ProfitDate
 	})
 	return out
 }

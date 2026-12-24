@@ -66,8 +66,17 @@ func (e *Engine) Summary(ctx context.Context, f Filter) (*SummaryOut, error) {
 	}
 	targetIdx := BuildTargetIndex(targets)
 
-	curSum := summarizeRows(curRows, e.cfg)
-	cmpSum := summarizeRows(cmpRows, e.cfg)
+	var settleIdx *SettlementIndex
+	if !hasSubChannelFilter(rf) {
+		settlements, err := e.repo.ListMonthlySettlements(ctx, minMonth, maxMonth, rf.Channels)
+		if err != nil {
+			return nil, fmt.Errorf("list monthly settlements: %w", err)
+		}
+		settleIdx = BuildSettlementIndex(settlements)
+	}
+
+	curSum := summarizeRowsWindow(curRows, rf.StartDate, rf.EndDate, rf.CurrentDates, nil, e.cfg, settleIdx)
+	cmpSum := summarizeRowsWindow(cmpRows, rf.CompareStart, rf.CompareEnd, rf.CompareDates, nil, e.cfg, settleIdx)
 	curRefOrders := curRefMap[""]
 	cmpRefOrders := cmpRefMap[""]
 	curDraw := curDrawMap[""]
@@ -87,12 +96,16 @@ func (e *Engine) Summary(ctx context.Context, f Filter) (*SummaryOut, error) {
 		cards = append(cards, card)
 	}
 
+	coverage := computeGrossProfitCoverage(curRows, rf.StartDate, rf.EndDate)
+
 	return &SummaryOut{
-		Period:         DateWindow{StartDate: rf.StartDate, EndDate: rf.EndDate, Days: len(rf.CurrentDates)},
-		ComparePeriod:  DateWindow{StartDate: rf.CompareStart, EndDate: rf.CompareEnd, Days: len(rf.CompareDates)},
-		LengthMismatch: rf.LengthDiff,
-		Stage:          rf.Stage,
-		Metrics:        cards,
+		Period:              DateWindow{StartDate: rf.StartDate, EndDate: rf.EndDate, Days: len(rf.CurrentDates)},
+		ComparePeriod:       DateWindow{StartDate: rf.CompareStart, EndDate: rf.CompareEnd, Days: len(rf.CompareDates)},
+		LengthMismatch:      rf.LengthDiff,
+		Stage:               rf.Stage,
+		CleanMode:           rf.CleanMode,
+		Metrics:             cards,
+		GrossProfitCoverage: coverage,
 	}, nil
 }
 
@@ -141,7 +154,7 @@ func (e *Engine) Trend(ctx context.Context, f Filter, metric MetricKey) (*TrendO
 		if err != nil {
 			return nil, fmt.Errorf("count compare daily draw orders: %w", err)
 		}
-		curSum := summarizeRows(curRows, e.cfg)
+		curSum := summarizeRowsWindow(curRows, rf.StartDate, rf.EndDate, rf.CurrentDates, rf.Channels, e.cfg, nil)
 		hasAnyDraw := curSum.hasDrawRows || hasAnyDrawCount(curDrawByDate)
 		if !hasAnyDraw {
 			out.Reason = "no_draw_channel"
@@ -181,16 +194,37 @@ func (e *Engine) Trend(ctx context.Context, f Filter, metric MetricKey) (*TrendO
 		}
 	}
 
+	var settleIdx *SettlementIndex
+	var curActiveThirdParty, cmpActiveThirdParty []string
+	if metric == MetricServiceFee {
+		if !hasSubChannelFilter(rf) {
+			minMonth, maxMonth := targetMonthBounds(rf.StartDate, rf.EndDate, rf.CompareStart, rf.CompareEnd)
+			settlements, err := e.repo.ListMonthlySettlements(ctx, minMonth, maxMonth, rf.Channels)
+			if err != nil {
+				return nil, fmt.Errorf("list monthly settlements: %w", err)
+			}
+			settleIdx = BuildSettlementIndex(settlements)
+			curActiveThirdParty = activeThirdPartyChannels(curRows, rf.StartDate, rf.EndDate, e.cfg)
+			cmpActiveThirdParty = activeThirdPartyChannels(cmpRows, rf.CompareStart, rf.CompareEnd, e.cfg)
+		}
+		curFeeSum := summarizeRowsWindow(curRows, rf.StartDate, rf.EndDate, rf.CurrentDates, curActiveThirdParty, e.cfg, settleIdx)
+		out.Estimated = curFeeSum.serviceFeeEstimated
+	}
+
 	if metric == MetricGrossProfit {
-		curSum := summarizeRows(curRows, e.cfg)
+		curSum := summarizeRowsWindow(curRows, rf.StartDate, rf.EndDate, rf.CurrentDates, nil, e.cfg, nil)
 		if !curSum.gpComplete {
 			out.PendingDef = true
-			out.Reason = "missing_unit_cost"
+			if !curSum.gpHasEligible {
+				out.Reason = "no_eligible_profit_rows"
+			} else {
+				out.Reason = "missing_unit_cost"
+			}
 		}
 	}
 
-	out.Current = e.buildDailyTrend(curRows, rf.CurrentDates, curRefByDate, metric)
-	out.Compare = e.buildDailyTrend(cmpRows, alignedCmpDates, cmpRefByDate, metric)
+	out.Current = e.buildDailyTrendWithSettle(curRows, rf.CurrentDates, curRefByDate, metric, settleIdx, curActiveThirdParty)
+	out.Compare = e.buildDailyTrendWithSettle(cmpRows, alignedCmpDates, cmpRefByDate, metric, settleIdx, cmpActiveThirdParty)
 	return out, nil
 }
 
@@ -255,7 +289,7 @@ func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) 
 		if err != nil {
 			return nil, fmt.Errorf("count compare draw orders by %s: %w", dim, err)
 		}
-		curSum := summarizeRows(curRows, e.cfg)
+		curSum := summarizeRowsWindow(curRows, rf.StartDate, rf.EndDate, rf.CurrentDates, rf.Channels, e.cfg, nil)
 		if !curSum.hasDrawRows && !hasAnyDrawCount(curDrawByDim) {
 			out.Reason = "no_draw_channel"
 			out.Items = []BreakdownItem{}
@@ -347,6 +381,16 @@ func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) 
 		targetIdx = BuildTargetIndex(targets)
 	}
 
+	var settleIdx *SettlementIndex
+	if req.Metric == MetricServiceFee && dim == DimChannel && !hasSubChannelFilter(rf) {
+		minMonth, maxMonth := targetMonthBounds(rf.StartDate, rf.EndDate, rf.CompareStart, rf.CompareEnd)
+		settlements, err := e.repo.ListMonthlySettlements(ctx, minMonth, maxMonth, rf.Channels)
+		if err != nil {
+			return nil, fmt.Errorf("list monthly settlements: %w", err)
+		}
+		settleIdx = BuildSettlementIndex(settlements)
+	}
+
 	var curRefByDim, cmpRefByDim map[string]int
 	if req.Metric == MetricRefundOrders {
 		curRefByDim, err = e.repo.CountRefundOrders(ctx, countQueryForCurrent(rf, e.cfg.timeBasis(), dim))
@@ -359,8 +403,10 @@ func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) 
 		}
 	}
 
-	curGroups := groupRowsByDim(curRows, dim)
-	cmpGroups := groupRowsByDim(cmpRows, dim)
+	curWindowRows := filterRowsForMetricWindow(curRows, req.Metric, rf.StartDate, rf.EndDate)
+	cmpWindowRows := filterRowsForMetricWindow(cmpRows, req.Metric, rf.CompareStart, rf.CompareEnd)
+	curGroups := groupRowsByDim(curWindowRows, dim)
+	cmpGroups := groupRowsByDim(cmpWindowRows, dim)
 
 	dimNames := collectDimNames(curGroups, cmpGroups, curRefByDim, cmpRefByDim, targetIdx, dim, rf.Channels)
 	rawItems := make([]BreakdownItem, 0, len(dimNames))
@@ -368,7 +414,7 @@ func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) 
 	for _, name := range dimNames {
 		cRows := curGroups[name]
 		pRows := cmpGroups[name]
-		item := e.computeBreakdownItem(name, req.Metric, cRows, pRows, curRefByDim[name], cmpRefByDim[name], targetIdx, rf)
+		item := e.computeBreakdownItem(name, dim, req.Metric, cRows, pRows, curRefByDim[name], cmpRefByDim[name], targetIdx, settleIdx, rf)
 		rawItems = append(rawItems, item)
 	}
 
@@ -396,9 +442,13 @@ func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) 
 				if err != nil {
 					return nil, fmt.Errorf("count daily refund orders for %s=%s: %w", dim, name, err)
 				}
-				points = e.buildDailyTrend(curGroups[name], rf.CurrentDates, dailyCnt, req.Metric)
+				points = e.buildDailyTrendWithSettle(curGroups[name], rf.CurrentDates, dailyCnt, req.Metric, nil, nil)
 			default:
-				points = e.buildDailyTrend(curGroups[name], rf.CurrentDates, nil, req.Metric)
+				var chHint []string
+				if dim == DimChannel && settleIdx != nil && len(curGroups[name]) > 0 {
+					chHint = activeThirdPartyChannels(curGroups[name], rf.StartDate, rf.EndDate, e.cfg)
+				}
+				points = e.buildDailyTrendWithSettle(curGroups[name], rf.CurrentDates, nil, req.Metric, settleIdx, chHint)
 			}
 			series = append(series, BreakdownTrendSeries{
 				Name:   name,
@@ -546,7 +596,7 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 	}
 
 	if req.Metric == MetricDrawRepurchaseRate {
-		curSum := summarizeRows(curRows, e.cfg)
+		curSum := summarizeRowsWindow(curRows, rf.StartDate, rf.EndDate, rf.CurrentDates, rf.Channels, e.cfg, nil)
 		if !curSum.hasDrawRows {
 			return &ProductsOut{
 				Metric:    req.Metric,
@@ -576,10 +626,20 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 		hasActivity      bool
 	}
 
-	buildMap := func(rows []DwsRow) map[string]*prodAgg {
+	buildMap := func(rows []DwsRow, winStart, winEnd string) map[string]*prodAgg {
 		m := make(map[string]*prodAgg)
 		for _, r := range rows {
 			if req.Metric == MetricDrawRepurchaseRate && !IsDrawModule(r.Module) {
+				continue
+			}
+			inBiz := r.BizDate >= winStart && r.BizDate <= winEnd
+			pDate := effectiveProfitDate(r)
+			inProfit := !r.IsPresale && pDate != "" && pDate >= winStart && pDate <= winEnd
+			if req.Metric == MetricGrossProfit {
+				if !inProfit {
+					continue
+				}
+			} else if !inBiz {
 				continue
 			}
 			p, ok := m[r.ProductKey]
@@ -596,14 +656,16 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 			if p.name == "" && r.ProductName != "" {
 				p.name = r.ProductName
 			}
-			p.paidOrders += r.PaidOrders
-			p.repurchaseOrders += r.RepurchaseOrders
-			p.unitsSold += r.UnitsSold
-			p.revenue = p.revenue.Add(r.Revenue)
-			p.refundOrd += r.RefundOrders
-			p.refundAmt = p.refundAmt.Add(r.RefundAmount)
+			if inBiz {
+				p.paidOrders += r.PaidOrders
+				p.repurchaseOrders += r.RepurchaseOrders
+				p.unitsSold += r.UnitsSold
+				p.revenue = p.revenue.Add(r.Revenue)
+				p.refundOrd += r.RefundOrders
+				p.refundAmt = p.refundAmt.Add(r.RefundAmount)
+			}
 			active := !r.Revenue.IsZero() || !r.RefundAmount.IsZero() || r.UnitsSold > 0 || r.RefundUnits > 0
-			if active {
+			if active && inProfit {
 				p.hasActivity = true
 				if r.GrossProfit == nil {
 					p.gpComplete = false
@@ -615,8 +677,8 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 		return m
 	}
 
-	curMap := buildMap(curRows)
-	cmpMap := buildMap(cmpRows)
+	curMap := buildMap(curRows, rf.StartDate, rf.EndDate)
+	cmpMap := buildMap(cmpRows, rf.CompareStart, rf.CompareEnd)
 
 	evalProd := func(p *prodAgg) (*decimal.Decimal, bool) {
 		if p == nil {
@@ -726,7 +788,11 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 	if outOfRange {
 		reason := ""
 		if req.Metric == MetricGrossProfit && totalUnfiltered == 0 && len(curRows) > 0 {
-			reason = "missing_unit_cost"
+			if len(curMap) == 0 {
+				reason = "no_eligible_profit_rows"
+			} else {
+				reason = "missing_unit_cost"
+			}
 		}
 		return &ProductsOut{
 			Metric:          req.Metric,
@@ -784,7 +850,7 @@ func (e *Engine) RefundAnalysis(ctx context.Context, f Filter, metric MetricKey)
 		return nil, fmt.Errorf("list refund analysis facts: %w", err)
 	}
 
-	curSum := summarizeRows(curRows, e.cfg)
+	curSum := summarizeRowsWindow(curRows, rf.StartDate, rf.EndDate, rf.CurrentDates, rf.Channels, e.cfg, nil)
 	revenue := curSum.revenue
 	paidOrders := paidMap[""]
 
@@ -1047,7 +1113,7 @@ func (e *Engine) TargetGap(ctx context.Context, f Filter) (*TargetGapOut, error)
 	totalNet := decimal.Zero
 	for _, ch := range channels {
 		tg := selIdx.ProrateTarget(rf.CurrentDates, []string{ch})
-		chSum := summarizeRows(curByCh[ch], e.cfg)
+		chSum := summarizeRowsWindow(curByCh[ch], rf.StartDate, rf.EndDate, rf.CurrentDates, []string{ch}, e.cfg, nil)
 		totalTarget = totalTarget.Add(tg)
 		totalNet = totalNet.Add(chSum.netRevenue)
 		chItems = append(chItems, buildChannelTargetItem(ch, tg, chSum.netRevenue, allChannelTarget, daysDec))
@@ -1084,6 +1150,7 @@ func (e *Engine) TargetGap(ctx context.Context, f Filter) (*TargetGapOut, error)
 				Modules:    rf.Modules,
 				IPs:        rf.IPs,
 				Categories: rf.Categories,
+				CleanMode:  rf.CleanMode,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("list monthly curve dws rows: %w", err)
@@ -1093,8 +1160,8 @@ func (e *Engine) TargetGap(ctx context.Context, f Filter) (*TargetGapOut, error)
 	}
 
 	// Exact 3-factor gap attribution (overall + per channel)
-	curAll := summarizeRows(curRows, e.cfg)
-	cmpAll := summarizeRows(cmpRows, e.cfg)
+	curAll := summarizeRowsWindow(curRows, rf.StartDate, rf.EndDate, rf.CurrentDates, rf.Channels, e.cfg, nil)
+	cmpAll := summarizeRowsWindow(cmpRows, rf.CompareStart, rf.CompareEnd, rf.CompareDates, rf.Channels, e.cfg, nil)
 	overallGap := computeGapDecomposition(
 		curAll.revenue,
 		curAll.refundAmount,
@@ -1107,8 +1174,8 @@ func (e *Engine) TargetGap(ctx context.Context, f Filter) (*TargetGapOut, error)
 	byChGap := make([]ChannelGapDecomposition, 0, len(channels))
 	for _, ch := range channels {
 		tg := selIdx.ProrateTarget(rf.CurrentDates, []string{ch})
-		cs := summarizeRows(curByCh[ch], e.cfg)
-		ps := summarizeRows(cmpByCh[ch], e.cfg)
+		cs := summarizeRowsWindow(curByCh[ch], rf.StartDate, rf.EndDate, rf.CurrentDates, []string{ch}, e.cfg, nil)
+		ps := summarizeRowsWindow(cmpByCh[ch], rf.CompareStart, rf.CompareEnd, rf.CompareDates, []string{ch}, e.cfg, nil)
 		byChGap = append(byChGap, ChannelGapDecomposition{
 			Channel: ch,
 			GapDecomposition: computeGapDecomposition(
@@ -1157,41 +1224,139 @@ func (e *Engine) Filters(ctx context.Context, allowedChannels []string) (*Filter
 // --- Internal Aggregation Helpers ---
 
 type rowSummary struct {
-	revenue      decimal.Decimal
-	refundAmount decimal.Decimal
-	netRevenue   decimal.Decimal
-	serviceFee   decimal.Decimal
-	paidOrders   int
-	refundOrders int
-	unitsSold    int
-	refundUnits  int
-	gpSum        decimal.Decimal
-	gpComplete   bool
-	hasActivity  bool
-	hasDrawRows  bool
+	revenue             decimal.Decimal
+	refundAmount        decimal.Decimal
+	netRevenue          decimal.Decimal
+	serviceFee          decimal.Decimal
+	serviceFeeEstimated bool
+	paidOrders          int
+	refundOrders        int
+	unitsSold           int
+	refundUnits         int
+	gpSum               decimal.Decimal
+	gpHasEligible       bool
+	gpComplete          bool
+	hasActivity         bool
+	hasDrawRows         bool
+}
+
+func effectiveProfitDate(r DwsRow) string {
+	if r.IsPresale {
+		return ""
+	}
+	if r.ProfitDate != "" {
+		return r.ProfitDate
+	}
+	if r.DrawKind == DrawKindOfficial {
+		return UnsettledProfitDateSentinel
+	}
+	return r.BizDate
+}
+
+func hasSubChannelFilter(rf *ResolvedFilter) bool {
+	if rf == nil {
+		return false
+	}
+	return rf.CleanMode ||
+		(rf.Stage != "" && rf.Stage != StageAll) ||
+		len(rf.Modules) > 0 ||
+		len(rf.IPs) > 0 ||
+		len(rf.Categories) > 0
+}
+
+func activeThirdPartyChannels(rows []DwsRow, startDate, endDate string, cfg EngineConfig) []string {
+	hasWindow := startDate != "" && endDate != ""
+	chSet := make(map[string]struct{})
+	for _, r := range rows {
+		if hasWindow && (r.BizDate < startDate || r.BizDate > endDate) {
+			continue
+		}
+		if cfg.FeeRateForChannel(r.Channel).IsPositive() {
+			chSet[r.Channel] = struct{}{}
+		}
+	}
+	if len(chSet) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(chSet))
+	for ch := range chSet {
+		out = append(out, ch)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func filterRowsForMetricWindow(rows []DwsRow, metric MetricKey, startDate, endDate string) []DwsRow {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]DwsRow, 0, len(rows))
+	for _, r := range rows {
+		if metric == MetricGrossProfit {
+			pDate := effectiveProfitDate(r)
+			if !r.IsPresale && pDate != "" && pDate >= startDate && pDate <= endDate {
+				out = append(out, r)
+			}
+		} else if r.BizDate >= startDate && r.BizDate <= endDate {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func summarizeRows(rows []DwsRow, cfg EngineConfig) rowSummary {
-	s := rowSummary{gpComplete: true}
+	return summarizeRowsWindow(rows, "", "", nil, nil, cfg, nil)
+}
+
+func summarizeRowsWindow(
+	rows []DwsRow,
+	startDate, endDate string,
+	dates []string,
+	activeThirdPartyChannels []string,
+	cfg EngineConfig,
+	settleIdx *SettlementIndex,
+) rowSummary {
+	s := rowSummary{gpComplete: true, serviceFeeEstimated: true}
+	netByDateCh := make(map[string]decimal.Decimal)
 	netByCh := make(map[string]decimal.Decimal)
+	thirdPartyChs := make(map[string]struct{})
+	hasWindow := startDate != "" && endDate != ""
+
 	for _, r := range rows {
-		s.revenue = s.revenue.Add(r.Revenue)
-		s.refundAmount = s.refundAmount.Add(r.RefundAmount)
-		s.paidOrders += r.PaidOrders
-		s.refundOrders += r.RefundOrders
-		s.unitsSold += r.UnitsSold
-		s.refundUnits += r.RefundUnits
-		netByCh[r.Channel] = netByCh[r.Channel].Add(r.Revenue.Sub(r.RefundAmount))
-		if _, ok := DrawModules[r.Module]; ok {
-			s.hasDrawRows = true
+		inBiz := !hasWindow || (r.BizDate >= startDate && r.BizDate <= endDate)
+		pDate := effectiveProfitDate(r)
+		inProfit := !r.IsPresale && pDate != "" && (!hasWindow || (pDate >= startDate && pDate <= endDate))
+
+		if inBiz {
+			s.revenue = s.revenue.Add(r.Revenue)
+			s.refundAmount = s.refundAmount.Add(r.RefundAmount)
+			s.paidOrders += r.PaidOrders
+			s.refundOrders += r.RefundOrders
+			s.unitsSold += r.UnitsSold
+			s.refundUnits += r.RefundUnits
+			net := r.Revenue.Sub(r.RefundAmount)
+			netByCh[r.Channel] = netByCh[r.Channel].Add(net)
+			netByDateCh[r.BizDate+"|"+r.Channel] = netByDateCh[r.BizDate+"|"+r.Channel].Add(net)
+			if cfg.FeeRateForChannel(r.Channel).IsPositive() {
+				thirdPartyChs[r.Channel] = struct{}{}
+			}
+			if _, ok := DrawModules[r.Module]; ok {
+				s.hasDrawRows = true
+			}
 		}
+
 		active := !r.Revenue.IsZero() || !r.RefundAmount.IsZero() || r.UnitsSold > 0 || r.RefundUnits > 0
 		if active {
-			s.hasActivity = true
-			if r.GrossProfit == nil {
-				s.gpComplete = false
-			} else {
-				s.gpSum = s.gpSum.Add(*r.GrossProfit)
+			if inBiz {
+				s.hasActivity = true
+			}
+			if inProfit {
+				s.gpHasEligible = true
+				if r.GrossProfit == nil {
+					s.gpComplete = false
+				} else {
+					s.gpSum = s.gpSum.Add(*r.GrossProfit)
+				}
 			}
 		}
 	}
@@ -1199,16 +1364,103 @@ func summarizeRows(rows []DwsRow, cfg EngineConfig) rowSummary {
 	s.refundAmount = s.refundAmount.Round(2)
 	s.netRevenue = s.revenue.Sub(s.refundAmount).Round(2)
 
-	fee := decimal.Zero
-	for ch, chNet := range netByCh {
-		fee = fee.Add(chNet.Mul(cfg.FeeRateForChannel(ch)).Round(2))
+	for _, ch := range activeThirdPartyChannels {
+		if cfg.FeeRateForChannel(ch).IsPositive() {
+			thirdPartyChs[ch] = struct{}{}
+		}
 	}
-	s.serviceFee = fee.Round(2)
+
+	if settleIdx != nil && len(dates) > 0 && len(thirdPartyChs) > 0 {
+		fee := decimal.Zero
+		allActual := true
+		for ch := range thirdPartyChs {
+			rate := cfg.FeeRateForChannel(ch)
+			chSum := decimal.Zero
+			for _, d := range dates {
+				if actual, ok := settleIdx.DailyActualFee(d, ch); ok {
+					chSum = chSum.Add(actual)
+				} else {
+					allActual = false
+					chSum = chSum.Add(netByDateCh[d+"|"+ch].Mul(rate))
+				}
+			}
+			fee = fee.Add(chSum.Round(2))
+		}
+		s.serviceFee = fee.Round(2)
+		s.serviceFeeEstimated = !allActual
+	} else {
+		fee := decimal.Zero
+		for ch, chNet := range netByCh {
+			fee = fee.Add(chNet.Mul(cfg.FeeRateForChannel(ch)).Round(2))
+		}
+		s.serviceFee = fee.Round(2)
+		s.serviceFeeEstimated = true
+	}
+
 	s.gpSum = s.gpSum.Round(2)
-	if !s.hasActivity {
+	if !s.gpHasEligible {
 		s.gpComplete = false
 	}
 	return s
+}
+
+func computeGrossProfitCoverage(rows []DwsRow, startDate, endDate string) *GrossProfitCoverage {
+	eligibleNet := decimal.Zero
+	pendingNet := decimal.Zero
+	cohortGP := decimal.Zero
+	hasEligibleActive := false
+	costComplete := true
+
+	for _, r := range rows {
+		if r.BizDate < startDate || r.BizDate > endDate {
+			continue
+		}
+		net := r.Revenue.Sub(r.RefundAmount)
+		pDate := effectiveProfitDate(r)
+		isReady := !r.IsPresale && pDate != "" && pDate <= endDate
+		if isReady {
+			eligibleNet = eligibleNet.Add(net)
+			active := !r.Revenue.IsZero() || !r.RefundAmount.IsZero() || r.UnitsSold > 0 || r.RefundUnits > 0
+			if active {
+				hasEligibleActive = true
+				if r.GrossProfit == nil {
+					costComplete = false
+				} else {
+					cohortGP = cohortGP.Add(*r.GrossProfit)
+				}
+			}
+		} else {
+			pendingNet = pendingNet.Add(net)
+		}
+	}
+
+	eligibleNet = eligibleNet.Round(2)
+	pendingNet = pendingNet.Round(2)
+	totalNet := eligibleNet.Add(pendingNet)
+	if !hasEligibleActive {
+		costComplete = false
+	}
+
+	var covRate *decimal.Decimal
+	if totalNet.IsPositive() {
+		covRate = DecPtr(eligibleNet.Div(totalNet).Round(4))
+	}
+	var gpPtr, marginPtr *decimal.Decimal
+	if costComplete {
+		gpVal := cohortGP.Round(2)
+		gpPtr = &gpVal
+		if eligibleNet.IsPositive() {
+			marginPtr = DecPtr(gpVal.Div(eligibleNet).Round(4))
+		}
+	}
+	return &GrossProfitCoverage{
+		EligibleNetRevenue: eligibleNet,
+		PendingNetRevenue:  pendingNet,
+		CoverageRate:       covRate,
+		CohortGrossProfit:  gpPtr,
+		CohortMarginRate:   marginPtr,
+		CostComplete:       costComplete,
+	}
 }
 
 func (e *Engine) buildSummaryCard(
@@ -1245,7 +1497,7 @@ func (e *Engine) buildSummaryCard(
 	case MetricServiceFee:
 		curVal, curOK = DecPtr(cur.serviceFee), true
 		cmpVal, cmpOK = DecPtr(cmp.serviceFee), true
-		card.Estimated = true
+		card.Estimated = cur.serviceFeeEstimated
 	case MetricNetRefundRate:
 		if cur.revenue.IsPositive() {
 			curVal, curOK = DecPtr(cur.refundAmount.Div(cur.revenue).Round(4)), true
@@ -1278,7 +1530,11 @@ func (e *Engine) buildSummaryCard(
 			curVal, curOK = DecPtr(cur.gpSum), true
 		} else {
 			card.PendingDefinition = true
-			card.Reason = "missing_unit_cost"
+			if !cur.gpHasEligible {
+				card.Reason = "no_eligible_profit_rows"
+			} else {
+				card.Reason = "missing_unit_cost"
+			}
 		}
 		if cmp.gpComplete {
 			cmpVal, cmpOK = DecPtr(cmp.gpSum), true
@@ -1371,14 +1627,35 @@ func buildCumulativeTrend(rows []DwsRow, dates []string, targetIdx *TargetIndex,
 }
 
 func (e *Engine) buildDailyTrend(rows []DwsRow, dates []string, refOrdersByDate map[string]int, metric MetricKey) []TrendPoint {
+	return e.buildDailyTrendWithSettle(rows, dates, refOrdersByDate, metric, nil, nil)
+}
+
+func (e *Engine) buildDailyTrendWithSettle(
+	rows []DwsRow,
+	dates []string,
+	refOrdersByDate map[string]int,
+	metric MetricKey,
+	settleIdx *SettlementIndex,
+	filterChannels []string,
+) []TrendPoint {
 	byDate := make(map[string][]DwsRow, len(dates))
 	for _, r := range rows {
-		byDate[r.BizDate] = append(byDate[r.BizDate], r)
+		keyDate := r.BizDate
+		if metric == MetricGrossProfit {
+			if r.IsPresale {
+				continue
+			}
+			keyDate = effectiveProfitDate(r)
+			if keyDate == "" {
+				continue
+			}
+		}
+		byDate[keyDate] = append(byDate[keyDate], r)
 	}
 
 	points := make([]TrendPoint, 0, len(dates))
 	for i, d := range dates {
-		sum := summarizeRows(byDate[d], e.cfg)
+		sum := summarizeRowsWindow(byDate[d], d, d, []string{d}, filterChannels, e.cfg, settleIdx)
 		pt := TrendPoint{
 			DayIndex: i + 1,
 			Date:     d,
@@ -1446,15 +1723,24 @@ func buildDrawRateTrend(dates []string, byDate map[string]DrawOrderCount) []Tren
 }
 
 func (e *Engine) computeBreakdownItem(
-	name string,
+	name, dim string,
 	metric MetricKey,
 	cRows, pRows []DwsRow,
 	curRefOrd, cmpRefOrd int,
 	targetIdx *TargetIndex,
+	settleIdx *SettlementIndex,
 	rf *ResolvedFilter,
 ) BreakdownItem {
-	cs := summarizeRows(cRows, e.cfg)
-	ps := summarizeRows(pRows, e.cfg)
+	var chFilter []string
+	if dim == DimChannel && settleIdx != nil {
+		chFilter = activeThirdPartyChannels(cRows, rf.StartDate, rf.EndDate, e.cfg)
+	}
+	var cmpChFilter []string
+	if dim == DimChannel && settleIdx != nil {
+		cmpChFilter = activeThirdPartyChannels(pRows, rf.CompareStart, rf.CompareEnd, e.cfg)
+	}
+	cs := summarizeRowsWindow(cRows, rf.StartDate, rf.EndDate, rf.CurrentDates, chFilter, e.cfg, settleIdx)
+	ps := summarizeRowsWindow(pRows, rf.CompareStart, rf.CompareEnd, rf.CompareDates, cmpChFilter, e.cfg, settleIdx)
 	def := MetricDefs[metric]
 
 	item := BreakdownItem{
@@ -1932,6 +2218,7 @@ func dwsQueryForCurrent(rf *ResolvedFilter) DwsQuery {
 		Modules:    rf.Modules,
 		IPs:        rf.IPs,
 		Categories: rf.Categories,
+		CleanMode:  rf.CleanMode,
 	}
 }
 
@@ -1944,6 +2231,7 @@ func dwsQueryForCompare(rf *ResolvedFilter) DwsQuery {
 		Modules:    rf.Modules,
 		IPs:        rf.IPs,
 		Categories: rf.Categories,
+		CleanMode:  rf.CleanMode,
 	}
 }
 
@@ -1956,6 +2244,7 @@ func countQueryForCurrent(rf *ResolvedFilter, timeBasis, groupBy string) CountQu
 		Modules:          rf.Modules,
 		IPs:              rf.IPs,
 		Categories:       rf.Categories,
+		CleanMode:        rf.CleanMode,
 		RevenueTimeBasis: timeBasis,
 		GroupBy:          groupBy,
 	}
@@ -1970,6 +2259,7 @@ func countQueryForCompare(rf *ResolvedFilter, timeBasis, groupBy string) CountQu
 		Modules:          rf.Modules,
 		IPs:              rf.IPs,
 		Categories:       rf.Categories,
+		CleanMode:        rf.CleanMode,
 		RevenueTimeBasis: timeBasis,
 		GroupBy:          groupBy,
 	}

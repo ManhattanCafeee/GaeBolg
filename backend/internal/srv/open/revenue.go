@@ -18,6 +18,15 @@ type revenueHandler struct {
 	engine *revenue.Engine
 }
 
+func parseBoolQuery(raw string) bool {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
 func (h *revenueHandler) parseFilter(c fiber.Ctx) (revenue.Filter, error) {
 	client := ClientFromCtx(c)
 	if client == nil {
@@ -41,6 +50,7 @@ func (h *revenueHandler) parseFilter(c fiber.Ctx) (revenue.Filter, error) {
 		Modules:      parseCSVParam(c.Query("modules")),
 		IPs:          parseCSVParam(c.Query("ips")),
 		Categories:   parseCSVParam(c.Query("categories")),
+		CleanMode:    parseBoolQuery(c.Query("clean_mode")),
 	}, nil
 }
 
@@ -78,6 +88,7 @@ func mapRevenueError(err error) error {
 // @Param			modules			query	string	false	"Comma-separated business module list"
 // @Param			ips				query	string	false	"Comma-separated IP list"
 // @Param			categories		query	string	false	"Comma-separated category list"
+// @Param			clean_mode		query	bool	false	"V9.6 clean mode: exclude presale lines and open official-draw batches"
 // @Success		200	{object}	revenue.SummaryOut
 // @Failure		400	{object}	fext.Fail
 // @Failure		401	{object}	fext.Fail
@@ -114,6 +125,7 @@ func (h *revenueHandler) Summary(c fiber.Ctx) error {
 // @Param			modules			query	string	false	"Comma-separated business module list"
 // @Param			ips				query	string	false	"Comma-separated IP list"
 // @Param			categories		query	string	false	"Comma-separated category list"
+// @Param			clean_mode		query	bool	false	"V9.6 clean mode: exclude presale lines and open official-draw batches"
 // @Success		200	{object}	revenue.TrendOut
 // @Failure		400	{object}	fext.Fail
 // @Failure		401	{object}	fext.Fail
@@ -154,6 +166,7 @@ func (h *revenueHandler) Trend(c fiber.Ctx) error {
 // @Param			modules			query	string	false	"Comma-separated business module list"
 // @Param			ips				query	string	false	"Comma-separated IP list"
 // @Param			categories		query	string	false	"Comma-separated category list"
+// @Param			clean_mode		query	bool	false	"V9.6 clean mode: exclude presale lines and open official-draw batches"
 // @Success		200	{object}	revenue.BreakdownOut
 // @Failure		400	{object}	fext.Fail
 // @Failure		401	{object}	fext.Fail
@@ -208,6 +221,7 @@ func (h *revenueHandler) Breakdown(c fiber.Ctx) error {
 // @Param			modules			query	string	false	"Comma-separated business module list"
 // @Param			ips				query	string	false	"Comma-separated IP list"
 // @Param			categories		query	string	false	"Comma-separated category list"
+// @Param			clean_mode		query	bool	false	"V9.6 clean mode: exclude presale lines and open official-draw batches"
 // @Success		200	{object}	revenue.ProductsOut
 // @Failure		400	{object}	fext.Fail
 // @Failure		401	{object}	fext.Fail
@@ -272,6 +286,7 @@ func (h *revenueHandler) Products(c fiber.Ctx) error {
 // @Param			modules			query	string	false	"Comma-separated business module list"
 // @Param			ips				query	string	false	"Comma-separated IP list"
 // @Param			categories		query	string	false	"Comma-separated category list"
+// @Param			clean_mode		query	bool	false	"V9.6 clean mode: exclude presale lines and open official-draw batches"
 // @Success		200	{object}	revenue.RefundAnalysisOut
 // @Failure		400	{object}	fext.Fail
 // @Failure		401	{object}	fext.Fail
@@ -311,6 +326,7 @@ func (h *revenueHandler) RefundAnalysis(c fiber.Ctx) error {
 // @Param			modules			query	string	false	"Comma-separated business module list"
 // @Param			ips				query	string	false	"Comma-separated IP list"
 // @Param			categories		query	string	false	"Comma-separated category list"
+// @Param			clean_mode		query	bool	false	"V9.6 clean mode: exclude presale lines and open official-draw batches"
 // @Success		200	{object}	revenue.TargetGapOut
 // @Failure		400	{object}	fext.Fail
 // @Failure		401	{object}	fext.Fail
@@ -325,6 +341,76 @@ func (h *revenueHandler) TargetGap(c fiber.Ctx) error {
 		return err
 	}
 	out, err := h.engine.TargetGap(c.Context(), f)
+	if err != nil {
+		return mapRevenueError(err)
+	}
+	return c.JSON(out)
+}
+
+// @Summary		Presale Operations Overview (V9.6)
+// @Description	Returns V9.6 Presale Operations KPIs, pure-vs-mixed comparison, module/channel/product breakdowns, and daily net revenue trend.
+// @Tags			open-revenue
+// @ID				OpenRevenue__presale
+// @Produce		json
+// @Security		OpenAppKey || OpenTimestamp || OpenNonce || OpenSignature
+// @Param			start_date		query	string	true	"Current period start date (YYYY-MM-DD)"
+// @Param			end_date		query	string	true	"Current period end date (YYYY-MM-DD)"
+// @Param			compare_start	query	string	false	"Compare period start date (YYYY-MM-DD)"
+// @Param			compare_end		query	string	false	"Compare period end date (YYYY-MM-DD)"
+// @Param			stage			query	string	false	"Receipt stage filter (all|before|after)"	default(all)
+// @Param			channels		query	string	false	"Comma-separated channel list"
+// @Param			modules			query	string	false	"Comma-separated business module list"
+// @Param			ips				query	string	false	"Comma-separated IP list"
+// @Param			categories		query	string	false	"Comma-separated category list"
+// @Success		200	{object}	revenue.PresaleOverviewOut
+// @Failure		400	{object}	fext.Fail
+// @Failure		401	{object}	fext.Fail
+// @Failure		403	{object}	fext.Fail
+// @Failure		429	{object}	fext.Fail
+// @Failure		500	{object}	fext.Fail
+// @Failure		503	{object}	fext.Fail
+// @Router			/open/api/v1/revenue/presale [get]
+func (h *revenueHandler) Presale(c fiber.Ctx) error {
+	f, err := h.parseFilter(c)
+	if err != nil {
+		return err
+	}
+	out, err := h.engine.PresaleOverview(c.Context(), f)
+	if err != nil {
+		return mapRevenueError(err)
+	}
+	return c.JSON(out)
+}
+
+// @Summary		Draw Operations Overview (V9.6)
+// @Description	Returns V9.6 Draw Operations KPIs, Official vs Self-Made settlement breakdown (paid-date revenue vs batch-completion profit), and daily trend.
+// @Tags			open-revenue
+// @ID				OpenRevenue__draw
+// @Produce		json
+// @Security		OpenAppKey || OpenTimestamp || OpenNonce || OpenSignature
+// @Param			start_date		query	string	true	"Current period start date (YYYY-MM-DD)"
+// @Param			end_date		query	string	true	"Current period end date (YYYY-MM-DD)"
+// @Param			compare_start	query	string	false	"Compare period start date (YYYY-MM-DD)"
+// @Param			compare_end		query	string	false	"Compare period end date (YYYY-MM-DD)"
+// @Param			stage			query	string	false	"Receipt stage filter (all|before|after)"	default(all)
+// @Param			channels		query	string	false	"Comma-separated channel list"
+// @Param			modules			query	string	false	"Comma-separated business module list"
+// @Param			ips				query	string	false	"Comma-separated IP list"
+// @Param			categories		query	string	false	"Comma-separated category list"
+// @Success		200	{object}	revenue.DrawOverviewOut
+// @Failure		400	{object}	fext.Fail
+// @Failure		401	{object}	fext.Fail
+// @Failure		403	{object}	fext.Fail
+// @Failure		429	{object}	fext.Fail
+// @Failure		500	{object}	fext.Fail
+// @Failure		503	{object}	fext.Fail
+// @Router			/open/api/v1/revenue/draw [get]
+func (h *revenueHandler) Draw(c fiber.Ctx) error {
+	f, err := h.parseFilter(c)
+	if err != nil {
+		return err
+	}
+	out, err := h.engine.DrawOverview(c.Context(), f)
 	if err != nil {
 		return mapRevenueError(err)
 	}

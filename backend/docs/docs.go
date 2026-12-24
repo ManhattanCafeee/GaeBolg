@@ -321,6 +321,23 @@ const docTemplate = `{
                     "OpenAPIClientStatusDisabled"
                 ]
             },
+            "db.SettlementBillStatus": {
+                "enum": [
+                    "pending",
+                    "downloaded",
+                    "parsed",
+                    "empty",
+                    "failed"
+                ],
+                "type": "string",
+                "x-enum-varnames": [
+                    "SettlementStatusPending",
+                    "SettlementStatusDownloaded",
+                    "SettlementStatusParsed",
+                    "SettlementStatusEmpty",
+                    "SettlementStatusFailed"
+                ]
+            },
             "db.StoreStatus": {
                 "enum": [
                     "normal",
@@ -342,7 +359,10 @@ const docTemplate = `{
                     "order_backfill",
                     "after_sale_inc",
                     "after_sale_backfill",
-                    "product"
+                    "product",
+                    "product_catalog",
+                    "settlement_monthly",
+                    "order_cps"
                 ],
                 "type": "string",
                 "x-enum-varnames": [
@@ -350,7 +370,10 @@ const docTemplate = `{
                     "SyncBizOrderBackfill",
                     "SyncBizAfterSaleInc",
                     "SyncBizAfterSaleBackfill",
-                    "SyncBizProduct"
+                    "SyncBizProduct",
+                    "SyncBizProductCatalog",
+                    "SyncBizSettlementMonthly",
+                    "SyncBizOrderCPS"
                 ]
             },
             "db.SyncStatus": {
@@ -402,7 +425,16 @@ const docTemplate = `{
             },
             "open.SyncOrderItemOut": {
                 "properties": {
+                    "barcode": {
+                        "type": "string"
+                    },
                     "category": {
+                        "type": "string"
+                    },
+                    "delivery_mode": {
+                        "type": "string"
+                    },
+                    "deposit_amount": {
                         "type": "string"
                     },
                     "erp_code": {
@@ -414,10 +446,25 @@ const docTemplate = `{
                     "ext_sku_code": {
                         "type": "string"
                     },
+                    "image_url": {
+                        "type": "string"
+                    },
                     "ip": {
                         "type": "string"
                     },
+                    "is_gift": {
+                        "type": "boolean"
+                    },
+                    "is_presale": {
+                        "type": "boolean"
+                    },
+                    "merchant_discount": {
+                        "type": "string"
+                    },
                     "paid_amount": {
+                        "type": "string"
+                    },
+                    "platform_discount": {
                         "type": "string"
                     },
                     "product_name": {
@@ -425,6 +472,15 @@ const docTemplate = `{
                     },
                     "quantity": {
                         "type": "integer"
+                    },
+                    "raw_price": {
+                        "type": "string"
+                    },
+                    "sku_spec": {
+                        "type": "string"
+                    },
+                    "tax_amount": {
+                        "type": "string"
                     },
                     "unit_cost_snapshot": {
                         "type": "string"
@@ -440,10 +496,16 @@ const docTemplate = `{
                     "after_sale_status": {
                         "type": "integer"
                     },
+                    "batch_completed_at": {
+                        "type": "string"
+                    },
                     "buyer_key": {
                         "type": "string"
                     },
                     "cancel_time": {
+                        "type": "string"
+                    },
+                    "change_price_amount": {
                         "type": "string"
                     },
                     "channel": {
@@ -452,7 +514,25 @@ const docTemplate = `{
                     "confirm_time": {
                         "type": "string"
                     },
+                    "customer_remark": {
+                        "type": "string"
+                    },
                     "delivery_time": {
+                        "type": "string"
+                    },
+                    "deposit_amount": {
+                        "type": "string"
+                    },
+                    "draw_batch_id": {
+                        "type": "string"
+                    },
+                    "draw_kind": {
+                        "type": "string"
+                    },
+                    "express_company_code": {
+                        "type": "string"
+                    },
+                    "express_tracking_no": {
                         "type": "string"
                     },
                     "ext_order_id": {
@@ -470,10 +550,16 @@ const docTemplate = `{
                     "is_confirmed": {
                         "type": "boolean"
                     },
+                    "is_mixed_order": {
+                        "type": "boolean"
+                    },
                     "is_paid": {
                         "type": "boolean"
                     },
                     "is_repurchase": {
+                        "type": "boolean"
+                    },
+                    "is_unpack": {
                         "type": "boolean"
                     },
                     "items": {
@@ -483,7 +569,19 @@ const docTemplate = `{
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "logistics_mode": {
+                        "type": "string"
+                    },
+                    "merchant_actual_receive": {
+                        "type": "string"
+                    },
+                    "merchant_discount": {
+                        "type": "string"
+                    },
                     "module": {
+                        "type": "string"
+                    },
+                    "open_address_id": {
                         "type": "string"
                     },
                     "order_status": {
@@ -501,8 +599,44 @@ const docTemplate = `{
                     "pay_time": {
                         "type": "string"
                     },
+                    "payment_type": {
+                        "type": "integer"
+                    },
+                    "plan_info_name": {
+                        "type": "string"
+                    },
+                    "platform_discount": {
+                        "type": "string"
+                    },
+                    "presale_delivery_end_time": {
+                        "type": "string"
+                    },
+                    "presale_delivery_start_time": {
+                        "type": "string"
+                    },
+                    "promise_last_delivery_time": {
+                        "type": "string"
+                    },
+                    "receiver_city": {
+                        "type": "string"
+                    },
+                    "receiver_country": {
+                        "type": "string"
+                    },
+                    "receiver_district": {
+                        "type": "string"
+                    },
+                    "receiver_province": {
+                        "type": "string"
+                    },
                     "seller_id": {
                         "type": "string"
+                    },
+                    "seller_remark": {
+                        "type": "string"
+                    },
+                    "seller_remark_flag": {
+                        "type": "integer"
                     },
                     "shipping_fee": {
                         "type": "string"
@@ -539,13 +673,34 @@ const docTemplate = `{
                     "applied_qty": {
                         "type": "integer"
                     },
+                    "barcode": {
+                        "type": "string"
+                    },
+                    "bought_qty": {
+                        "type": "integer"
+                    },
                     "category": {
+                        "type": "string"
+                    },
+                    "exchange_barcode": {
+                        "type": "string"
+                    },
+                    "exchange_item_id": {
+                        "type": "string"
+                    },
+                    "exchange_item_name": {
+                        "type": "string"
+                    },
+                    "exchange_sku_code": {
                         "type": "string"
                     },
                     "ext_item_id": {
                         "type": "string"
                     },
                     "ext_sku_code": {
+                        "type": "string"
+                    },
+                    "image_url": {
                         "type": "string"
                     },
                     "ip": {
@@ -559,6 +714,9 @@ const docTemplate = `{
                     },
                     "refunded_qty": {
                         "type": "integer"
+                    },
+                    "unit_price": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
@@ -571,11 +729,23 @@ const docTemplate = `{
                     "apply_time": {
                         "type": "string"
                     },
+                    "auto_receive_deadline": {
+                        "type": "string"
+                    },
                     "channel": {
                         "type": "string"
                     },
                     "delay_band": {
                         "type": "integer"
+                    },
+                    "desc": {
+                        "type": "string"
+                    },
+                    "exchange_package_id": {
+                        "type": "string"
+                    },
+                    "express_sign_time": {
+                        "type": "string"
                     },
                     "ext_order_id": {
                         "type": "string"
@@ -592,6 +762,9 @@ const docTemplate = `{
                     "ext_updated_at": {
                         "type": "string"
                     },
+                    "fill_express_time": {
+                        "type": "string"
+                    },
                     "id": {
                         "type": "integer"
                     },
@@ -605,6 +778,22 @@ const docTemplate = `{
                         "type": "array",
                         "uniqueItems": false
                     },
+                    "note": {
+                        "type": "string"
+                    },
+                    "open_address_id": {
+                        "type": "string"
+                    },
+                    "proof_photos": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "receive_abnormal_type": {
+                        "type": "integer"
+                    },
                     "refund_finish_time": {
                         "type": "string"
                     },
@@ -617,11 +806,29 @@ const docTemplate = `{
                     "refund_status": {
                         "type": "integer"
                     },
+                    "return_express_company": {
+                        "type": "string"
+                    },
+                    "return_express_company_code": {
+                        "type": "string"
+                    },
+                    "return_express_no": {
+                        "type": "string"
+                    },
+                    "return_express_refundable": {
+                        "type": "boolean"
+                    },
+                    "return_express_refunded": {
+                        "type": "boolean"
+                    },
                     "return_type": {
                         "type": "integer"
                     },
                     "seller_id": {
                         "type": "string"
+                    },
+                    "ship_needed": {
+                        "type": "boolean"
                     },
                     "stage": {
                         "type": "string"
@@ -691,6 +898,24 @@ const docTemplate = `{
                     "content": {
                         "items": {
                             "$ref": "#/components/schemas/root.IpBanOut"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "page": {
+                        "type": "integer"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "orms.Page-root_OrderCpsOut": {
+                "properties": {
+                    "content": {
+                        "items": {
+                            "$ref": "#/components/schemas/root.OrderCpsOut"
                         },
                         "type": "array",
                         "uniqueItems": false
@@ -951,6 +1176,98 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "revenue.DrawKindRow": {
+                "properties": {
+                    "draw_kind": {
+                        "description": "official | self_made",
+                        "type": "string"
+                    },
+                    "draw_kind_label": {
+                        "description": "官方赏 | 自制赏",
+                        "type": "string"
+                    },
+                    "module": {
+                        "type": "string"
+                    },
+                    "net_revenue": {
+                        "type": "string"
+                    },
+                    "recognized_profit": {
+                        "type": "string"
+                    },
+                    "settled": {
+                        "type": "boolean"
+                    },
+                    "status_label": {
+                        "description": "实时计 | 整套已抽完 | 等整套抽完",
+                        "type": "string"
+                    },
+                    "waiting_net_revenue": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "revenue.DrawOverviewOut": {
+                "properties": {
+                    "cards": {
+                        "items": {
+                            "$ref": "#/components/schemas/revenue.MiniCardOut"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "compare_period": {
+                        "$ref": "#/components/schemas/revenue.DateWindow"
+                    },
+                    "has_data": {
+                        "type": "boolean"
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "official_net_revenue": {
+                        "type": "string"
+                    },
+                    "official_recognized_gp": {
+                        "type": "string"
+                    },
+                    "official_waiting_net_revenue": {
+                        "type": "string"
+                    },
+                    "period": {
+                        "$ref": "#/components/schemas/revenue.DateWindow"
+                    },
+                    "self_made_net_revenue": {
+                        "type": "string"
+                    },
+                    "self_made_recognized_gp": {
+                        "type": "string"
+                    },
+                    "table": {
+                        "items": {
+                            "$ref": "#/components/schemas/revenue.DrawKindRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "trend_compare": {
+                        "items": {
+                            "$ref": "#/components/schemas/revenue.TrendPoint"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "trend_current": {
+                        "items": {
+                            "$ref": "#/components/schemas/revenue.TrendPoint"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
             "revenue.FiltersOut": {
                 "properties": {
                     "categories": {
@@ -1060,6 +1377,29 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "volume_effect": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "revenue.GrossProfitCoverage": {
+                "properties": {
+                    "cohort_gross_profit": {
+                        "type": "string"
+                    },
+                    "cohort_margin_rate": {
+                        "type": "string"
+                    },
+                    "cost_complete": {
+                        "type": "boolean"
+                    },
+                    "coverage_rate": {
+                        "type": "string"
+                    },
+                    "eligible_net_revenue": {
+                        "type": "string"
+                    },
+                    "pending_net_revenue": {
                         "type": "string"
                     }
                 },
@@ -1190,6 +1530,48 @@ const docTemplate = `{
                     "MetricGapAttr"
                 ]
             },
+            "revenue.MiniCardOut": {
+                "properties": {
+                    "change_rate": {
+                        "type": "string"
+                    },
+                    "delta": {
+                        "type": "string"
+                    },
+                    "format": {
+                        "description": "money | int | percent",
+                        "type": "string"
+                    },
+                    "formula": {
+                        "type": "string"
+                    },
+                    "has_sample": {
+                        "type": "boolean"
+                    },
+                    "key": {
+                        "type": "string"
+                    },
+                    "note": {
+                        "type": "string"
+                    },
+                    "pending_definition": {
+                        "type": "boolean"
+                    },
+                    "pp_change": {
+                        "type": "string"
+                    },
+                    "prev_value": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "value": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "revenue.MonthlyRatePoint": {
                 "properties": {
                     "month": {
@@ -1216,6 +1598,92 @@ const docTemplate = `{
                     "points": {
                         "items": {
                             "$ref": "#/components/schemas/revenue.MonthlyRatePoint"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
+            "revenue.PresaleItemStat": {
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    },
+                    "prev_value": {
+                        "type": "string"
+                    },
+                    "share": {
+                        "type": "string"
+                    },
+                    "sub": {
+                        "type": "string"
+                    },
+                    "value": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "revenue.PresaleOverviewOut": {
+                "properties": {
+                    "by_channel": {
+                        "items": {
+                            "$ref": "#/components/schemas/revenue.PresaleItemStat"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "by_module": {
+                        "items": {
+                            "$ref": "#/components/schemas/revenue.PresaleItemStat"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "cards": {
+                        "items": {
+                            "$ref": "#/components/schemas/revenue.MiniCardOut"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "compare_period": {
+                        "$ref": "#/components/schemas/revenue.DateWindow"
+                    },
+                    "has_data": {
+                        "type": "boolean"
+                    },
+                    "period": {
+                        "$ref": "#/components/schemas/revenue.DateWindow"
+                    },
+                    "profit_note": {
+                        "type": "string"
+                    },
+                    "pure_vs_mixed": {
+                        "items": {
+                            "$ref": "#/components/schemas/revenue.PresaleItemStat"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "top_products": {
+                        "items": {
+                            "$ref": "#/components/schemas/revenue.PresaleItemStat"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "trend_compare": {
+                        "items": {
+                            "$ref": "#/components/schemas/revenue.TrendPoint"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "trend_current": {
+                        "items": {
+                            "$ref": "#/components/schemas/revenue.TrendPoint"
                         },
                         "type": "array",
                         "uniqueItems": false
@@ -1475,8 +1943,14 @@ const docTemplate = `{
             },
             "revenue.SummaryOut": {
                 "properties": {
+                    "clean_mode": {
+                        "type": "boolean"
+                    },
                     "compare_period": {
                         "$ref": "#/components/schemas/revenue.DateWindow"
+                    },
+                    "gross_profit_coverage": {
+                        "$ref": "#/components/schemas/revenue.GrossProfitCoverage"
                     },
                     "length_mismatch": {
                         "type": "boolean"
@@ -1852,6 +2326,85 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "root.MonthlySettlementIn": {
+                "properties": {
+                    "channel": {
+                        "maxLength": 32,
+                        "type": "string"
+                    },
+                    "commission_actual": {
+                        "type": "string"
+                    },
+                    "goods_amount_actual": {
+                        "type": "string"
+                    },
+                    "month": {
+                        "type": "string"
+                    },
+                    "refund_amount_actual": {
+                        "type": "string"
+                    },
+                    "seller_id": {
+                        "maxLength": 64,
+                        "type": "string"
+                    },
+                    "service_fee_actual": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "month",
+                    "service_fee_actual"
+                ],
+                "type": "object"
+            },
+            "root.MonthlySettlementOut": {
+                "properties": {
+                    "bill_status": {
+                        "$ref": "#/components/schemas/db.SettlementBillStatus"
+                    },
+                    "channel": {
+                        "type": "string"
+                    },
+                    "commission_actual": {
+                        "type": "string"
+                    },
+                    "goods_amount_actual": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "integer"
+                    },
+                    "last_error": {
+                        "type": "string"
+                    },
+                    "month": {
+                        "type": "string"
+                    },
+                    "refund_amount_actual": {
+                        "type": "string"
+                    },
+                    "row_count": {
+                        "type": "integer"
+                    },
+                    "seller_id": {
+                        "type": "string"
+                    },
+                    "service_fee_actual": {
+                        "type": "string"
+                    },
+                    "source": {
+                        "type": "string"
+                    },
+                    "synced_at": {
+                        "type": "string"
+                    },
+                    "updated_at": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "root.MonthlyTargetBatchIn": {
                 "properties": {
                     "items": {
@@ -2100,6 +2653,68 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "root.OrderCpsOut": {
+                "properties": {
+                    "can_settle_time": {
+                        "type": "string"
+                    },
+                    "carrying_total_amount": {
+                        "type": "string"
+                    },
+                    "channel": {
+                        "type": "string"
+                    },
+                    "deal_total_amount": {
+                        "type": "string"
+                    },
+                    "detail_key": {
+                        "type": "string"
+                    },
+                    "ext_order_id": {
+                        "type": "string"
+                    },
+                    "finish_time": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "integer"
+                    },
+                    "kol_commission_amount": {
+                        "type": "string"
+                    },
+                    "kol_user_id": {
+                        "type": "string"
+                    },
+                    "kol_user_name": {
+                        "type": "string"
+                    },
+                    "kol_user_rate": {
+                        "type": "string"
+                    },
+                    "order_time": {
+                        "type": "string"
+                    },
+                    "return_total_amount": {
+                        "type": "string"
+                    },
+                    "seller_id": {
+                        "type": "string"
+                    },
+                    "seller_rate": {
+                        "type": "string"
+                    },
+                    "settle_status": {
+                        "type": "integer"
+                    },
+                    "settle_time": {
+                        "type": "string"
+                    },
+                    "tax_total_amount": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "root.PermissionOut": {
                 "properties": {
                     "created_at": {
@@ -2282,6 +2897,84 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "root.ReplayChannelSummary": {
+                "properties": {
+                    "affected_dates": {
+                        "type": "integer"
+                    },
+                    "channel": {
+                        "type": "string"
+                    },
+                    "error_count": {
+                        "type": "integer"
+                    },
+                    "errors": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "orders_replayed": {
+                        "type": "integer"
+                    },
+                    "orders_scanned": {
+                        "type": "integer"
+                    },
+                    "orders_skipped": {
+                        "type": "integer"
+                    },
+                    "refunds_replayed": {
+                        "type": "integer"
+                    },
+                    "refunds_scanned": {
+                        "type": "integer"
+                    },
+                    "refunds_skipped": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "root.ReplayRawIn": {
+                "properties": {
+                    "channel": {
+                        "enum": [
+                            "xhs",
+                            "private_site",
+                            "all"
+                        ],
+                        "type": "string"
+                    },
+                    "from": {
+                        "maxLength": 64,
+                        "type": "string"
+                    },
+                    "to": {
+                        "maxLength": 64,
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "root.ReplayRawOut": {
+                "properties": {
+                    "channel": {
+                        "type": "string"
+                    },
+                    "dws_rows": {
+                        "type": "integer"
+                    },
+                    "reports": {
+                        "items": {
+                            "$ref": "#/components/schemas/root.ReplayChannelSummary"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "type": "object"
+            },
             "root.RoleIn": {
                 "properties": {
                     "description": {
@@ -2413,6 +3106,9 @@ const docTemplate = `{
                         "maxLength": 64,
                         "type": "string"
                     },
+                    "is_presale": {
+                        "type": "boolean"
+                    },
                     "module_override": {
                         "maxLength": 64,
                         "type": "string"
@@ -2432,6 +3128,15 @@ const docTemplate = `{
             },
             "root.SkuDimMappingOut": {
                 "properties": {
+                    "barcode": {
+                        "type": "string"
+                    },
+                    "brand_name": {
+                        "type": "string"
+                    },
+                    "catalog_synced_at": {
+                        "type": "string"
+                    },
                     "category": {
                         "type": "string"
                     },
@@ -2439,6 +3144,9 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "created_at": {
+                        "type": "string"
+                    },
+                    "delivery_mode": {
                         "type": "string"
                     },
                     "erp_code": {
@@ -2453,19 +3161,40 @@ const docTemplate = `{
                     "id": {
                         "type": "integer"
                     },
+                    "image_url": {
+                        "type": "string"
+                    },
                     "ip": {
+                        "type": "string"
+                    },
+                    "is_gift": {
+                        "type": "boolean"
+                    },
+                    "is_presale": {
+                        "type": "boolean"
+                    },
+                    "meta_source": {
                         "type": "string"
                     },
                     "module_override": {
                         "type": "string"
                     },
+                    "original_price": {
+                        "type": "string"
+                    },
                     "product_name": {
+                        "type": "string"
+                    },
+                    "spec": {
                         "type": "string"
                     },
                     "unit_cost": {
                         "type": "string"
                     },
                     "updated_at": {
+                        "type": "string"
+                    },
+                    "xhs_category_name": {
                         "type": "string"
                     }
                 },
@@ -2728,6 +3457,61 @@ const docTemplate = `{
                 },
                 "type": "object"
             },
+            "root.XHSEnrichmentTriggerIn": {
+                "properties": {
+                    "limit": {
+                        "maximum": 1000,
+                        "minimum": 0,
+                        "type": "integer"
+                    },
+                    "lookback_days": {
+                        "maximum": 90,
+                        "minimum": 0,
+                        "type": "integer"
+                    },
+                    "month": {
+                        "description": "optional YYYY-MM for settlement",
+                        "maxLength": 7,
+                        "type": "string"
+                    },
+                    "seller_id": {
+                        "maxLength": 64,
+                        "type": "string"
+                    },
+                    "target": {
+                        "enum": [
+                            "product",
+                            "settlement",
+                            "cps"
+                        ],
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "target"
+                ],
+                "type": "object"
+            },
+            "root.XHSEnrichmentTriggerOut": {
+                "properties": {
+                    "accepted": {
+                        "type": "boolean"
+                    },
+                    "message": {
+                        "type": "string"
+                    },
+                    "month": {
+                        "type": "string"
+                    },
+                    "seller_id": {
+                        "type": "string"
+                    },
+                    "target": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "root.XHSOAuthExchangeIn": {
                 "properties": {
                     "code": {
@@ -2944,6 +3728,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "description": "V9.6 clean mode: exclude presale lines and open official-draw batches",
+                        "in": "query",
+                        "name": "clean_mode",
+                        "schema": {
+                            "type": "boolean"
+                        }
                     }
                 ],
                 "responses": {
@@ -3032,6 +3824,173 @@ const docTemplate = `{
                 ]
             }
         },
+        "/open/api/v1/revenue/draw": {
+            "get": {
+                "description": "Returns V9.6 Draw Operations KPIs, Official vs Self-Made settlement breakdown (paid-date revenue vs batch-completion profit), and daily trend.",
+                "operationId": "OpenRevenue__draw",
+                "parameters": [
+                    {
+                        "description": "Current period start date (YYYY-MM-DD)",
+                        "in": "query",
+                        "name": "start_date",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Current period end date (YYYY-MM-DD)",
+                        "in": "query",
+                        "name": "end_date",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Compare period start date (YYYY-MM-DD)",
+                        "in": "query",
+                        "name": "compare_start",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Compare period end date (YYYY-MM-DD)",
+                        "in": "query",
+                        "name": "compare_end",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Receipt stage filter (all|before|after)",
+                        "in": "query",
+                        "name": "stage",
+                        "schema": {
+                            "default": "all",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated channel list",
+                        "in": "query",
+                        "name": "channels",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated business module list",
+                        "in": "query",
+                        "name": "modules",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated IP list",
+                        "in": "query",
+                        "name": "ips",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated category list",
+                        "in": "query",
+                        "name": "categories",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/revenue.DrawOverviewOut"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Too Many Requests"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "security": [
+                    {
+                        "OpenAppKey": [],
+                        "OpenNonce": [],
+                        "OpenSignature": [],
+                        "OpenTimestamp": []
+                    }
+                ],
+                "summary": "Draw Operations Overview (V9.6)",
+                "tags": [
+                    "open-revenue"
+                ]
+            }
+        },
         "/open/api/v1/revenue/filters": {
             "get": {
                 "description": "Returns available channels, modules, IPs, categories, stages, and min/max data coverage dates within the client's allowed channels.",
@@ -3107,6 +4066,173 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "Available Filter Metadata",
+                "tags": [
+                    "open-revenue"
+                ]
+            }
+        },
+        "/open/api/v1/revenue/presale": {
+            "get": {
+                "description": "Returns V9.6 Presale Operations KPIs, pure-vs-mixed comparison, module/channel/product breakdowns, and daily net revenue trend.",
+                "operationId": "OpenRevenue__presale",
+                "parameters": [
+                    {
+                        "description": "Current period start date (YYYY-MM-DD)",
+                        "in": "query",
+                        "name": "start_date",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Current period end date (YYYY-MM-DD)",
+                        "in": "query",
+                        "name": "end_date",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Compare period start date (YYYY-MM-DD)",
+                        "in": "query",
+                        "name": "compare_start",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Compare period end date (YYYY-MM-DD)",
+                        "in": "query",
+                        "name": "compare_end",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Receipt stage filter (all|before|after)",
+                        "in": "query",
+                        "name": "stage",
+                        "schema": {
+                            "default": "all",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated channel list",
+                        "in": "query",
+                        "name": "channels",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated business module list",
+                        "in": "query",
+                        "name": "modules",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated IP list",
+                        "in": "query",
+                        "name": "ips",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated category list",
+                        "in": "query",
+                        "name": "categories",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/revenue.PresaleOverviewOut"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Unauthorized"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Forbidden"
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Too Many Requests"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "security": [
+                    {
+                        "OpenAppKey": [],
+                        "OpenNonce": [],
+                        "OpenSignature": [],
+                        "OpenTimestamp": []
+                    }
+                ],
+                "summary": "Presale Operations Overview (V9.6)",
                 "tags": [
                     "open-revenue"
                 ]
@@ -3233,6 +4359,14 @@ const docTemplate = `{
                         "name": "categories",
                         "schema": {
                             "type": "string"
+                        }
+                    },
+                    {
+                        "description": "V9.6 clean mode: exclude presale lines and open official-draw batches",
+                        "in": "query",
+                        "name": "clean_mode",
+                        "schema": {
+                            "type": "boolean"
                         }
                     }
                 ],
@@ -3393,6 +4527,14 @@ const docTemplate = `{
                         "name": "categories",
                         "schema": {
                             "type": "string"
+                        }
+                    },
+                    {
+                        "description": "V9.6 clean mode: exclude presale lines and open official-draw batches",
+                        "in": "query",
+                        "name": "clean_mode",
+                        "schema": {
+                            "type": "boolean"
                         }
                     }
                 ],
@@ -3561,6 +4703,14 @@ const docTemplate = `{
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "description": "V9.6 clean mode: exclude presale lines and open official-draw batches",
+                        "in": "query",
+                        "name": "clean_mode",
+                        "schema": {
+                            "type": "boolean"
+                        }
                     }
                 ],
                 "responses": {
@@ -3727,6 +4877,14 @@ const docTemplate = `{
                         "name": "categories",
                         "schema": {
                             "type": "string"
+                        }
+                    },
+                    {
+                        "description": "V9.6 clean mode: exclude presale lines and open official-draw batches",
+                        "in": "query",
+                        "name": "clean_mode",
+                        "schema": {
+                            "type": "boolean"
                         }
                     }
                 ],
@@ -3903,6 +5061,14 @@ const docTemplate = `{
                         "name": "categories",
                         "schema": {
                             "type": "string"
+                        }
+                    },
+                    {
+                        "description": "V9.6 clean mode: exclude presale lines and open official-draw batches",
+                        "in": "query",
+                        "name": "clean_mode",
+                        "schema": {
+                            "type": "boolean"
                         }
                     }
                 ],
@@ -5636,6 +6802,79 @@ const docTemplate = `{
                 ]
             }
         },
+        "/root/api/v1/revenue-cfg/cps-details": {
+            "get": {
+                "description": "Paginated list of KOL/affiliate CPS settlement details synced from XHS.",
+                "operationId": "RevenueCfg__listCpsDetails",
+                "parameters": [
+                    {
+                        "description": "Page number",
+                        "in": "query",
+                        "name": "page",
+                        "schema": {
+                            "default": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Page size",
+                        "in": "query",
+                        "name": "size",
+                        "schema": {
+                            "default": 20,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Filter by external order ID",
+                        "in": "query",
+                        "name": "ext_order_id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Filter by KOL user ID",
+                        "in": "query",
+                        "name": "kol_user_id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/orms.Page-root_OrderCpsOut"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "List KOL CPS Commission Details",
+                "tags": [
+                    "a-root-revenue-cfg"
+                ]
+            }
+        },
         "/root/api/v1/revenue-cfg/monthly-targets": {
             "get": {
                 "description": "Lists monthly channel net revenue targets with optional channel and month range filters.",
@@ -6351,6 +7590,139 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "Update Refund Reason Mapping by ID",
+                "tags": [
+                    "a-root-revenue-cfg"
+                ]
+            }
+        },
+        "/root/api/v1/revenue-cfg/settlements": {
+            "get": {
+                "description": "Lists monthly settlement bills synced from XHS or manually recorded to replace the 6% service fee estimate.",
+                "operationId": "RevenueCfg__listSettlements",
+                "parameters": [
+                    {
+                        "description": "Channel filter",
+                        "in": "query",
+                        "name": "channel",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Month filter (YYYY-MM)",
+                        "in": "query",
+                        "name": "month",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "items": {
+                                        "$ref": "#/components/schemas/root.MonthlySettlementOut"
+                                    },
+                                    "type": "array"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "List Monthly Settlements",
+                "tags": [
+                    "a-root-revenue-cfg"
+                ]
+            },
+            "put": {
+                "description": "Manually records or overrides a parsed monthly actual service fee for a (channel, seller_id, month).",
+                "operationId": "RevenueCfg__upsertSettlement",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "oneOf": [
+                                    {
+                                        "type": "object"
+                                    },
+                                    {
+                                        "$ref": "#/components/schemas/root.MonthlySettlementIn",
+                                        "summary": "data",
+                                        "description": "Monthly settlement values"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    "description": "Monthly settlement values",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/root.MonthlySettlementOut"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "Upsert Monthly Settlement Manually",
                 "tags": [
                     "a-root-revenue-cfg"
                 ]
@@ -7556,6 +8928,83 @@ const docTemplate = `{
                 ]
             }
         },
+        "/root/api/v1/sync/replay": {
+            "post": {
+                "description": "Re-normalizes persisted raw_json orders and refunds offline (zero upstream API calls) and incrementally rebuilds affected dws_revenue_daily dates.",
+                "operationId": "Sync__replayRaw",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "oneOf": [
+                                    {
+                                        "type": "object"
+                                    },
+                                    {
+                                        "$ref": "#/components/schemas/root.ReplayRawIn",
+                                        "summary": "data",
+                                        "description": "Replay channel and optional time window"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    "description": "Replay channel and optional time window",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/root.ReplayRawOut"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "Replay Raw Facts Offline",
+                "tags": [
+                    "a-root-sync"
+                ]
+            }
+        },
         "/root/api/v1/sync/trigger": {
             "post": {
                 "description": "Validates parameters, acquires an auto-renewing Redis re-entry lock, and launches an asynchronous incremental, backfill, or reconcile sync task for xhs or private_site.",
@@ -7638,6 +9087,93 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "Trigger Manual Channel Sync",
+                "tags": [
+                    "a-root-sync"
+                ]
+            }
+        },
+        "/root/api/v1/sync/xhs-enrichment": {
+            "post": {
+                "description": "Launches an asynchronous XHS product catalog, monthly settlement bill, or KOL CPS commission sync guarded by a Redis lock.",
+                "operationId": "Sync__triggerXHSEnrichment",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "oneOf": [
+                                    {
+                                        "type": "object"
+                                    },
+                                    {
+                                        "$ref": "#/components/schemas/root.XHSEnrichmentTriggerIn",
+                                        "summary": "data",
+                                        "description": "Enrichment target and optional filters"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    "description": "Enrichment target and optional filters",
+                    "required": true
+                },
+                "responses": {
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/root.XHSEnrichmentTriggerOut"
+                                }
+                            }
+                        },
+                        "description": "Accepted"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "409": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Conflict"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Service Unavailable"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "Trigger XHS P1 Enrichment Sync",
                 "tags": [
                     "a-root-sync"
                 ]

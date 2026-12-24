@@ -180,28 +180,31 @@ func (f FlexTime) Ptr() *time.Time {
 
 // Order represents one normalized order returned by the private-site internal API.
 type Order struct {
-	OrderID         string          `json:"order_id"`
-	OriginalOrderID string          `json:"original_order_id"`
-	SellerID        string          `json:"seller_id"`
-	Module          string          `json:"module"` // e.g. "一番赏", "盲盒机", "吃谷机", "小程序商城"
-	OrderStatus     FlexInt         `json:"order_status"`
-	AfterSaleStatus FlexInt         `json:"after_sale_status"`
-	OrderTime       FlexTime        `json:"order_time"`
-	PayTime         FlexTime        `json:"pay_time"`
-	DeliveryTime    FlexTime        `json:"delivery_time"`
-	ConfirmTime     FlexTime        `json:"confirm_time"`
-	CancelTime      FlexTime        `json:"cancel_time"`
-	UpdatedAt       FlexTime        `json:"updated_at"`
-	GoodsAmount     FlexDecimal     `json:"goods_amount"`
-	ShippingFee     FlexDecimal     `json:"shipping_fee"`
-	TotalPayAmount  FlexDecimal     `json:"total_pay_amount"`
-	IsPaid          *bool           `json:"is_paid"`
-	IsConfirmed     *bool           `json:"is_confirmed"`
-	BuyerID         string          `json:"buyer_id"`
-	BuyerKey        string          `json:"buyer_key"`     // optional pre-hashed buyer key
-	IsRepurchase    *bool           `json:"is_repurchase"` // nil -> derive from prior paid draw orders
-	Items           []OrderItem     `json:"items"`
-	RawJSON         json.RawMessage `json:"-"`
+	OrderID          string          `json:"order_id"`
+	OriginalOrderID  string          `json:"original_order_id"`
+	SellerID         string          `json:"seller_id"`
+	Module           string          `json:"module"` // e.g. "一番赏", "盲盒机", "吃谷机", "小程序现货", "小程序预售", "小程序预售/现货"
+	OrderStatus      FlexInt         `json:"order_status"`
+	AfterSaleStatus  FlexInt         `json:"after_sale_status"`
+	OrderTime        FlexTime        `json:"order_time"`
+	PayTime          FlexTime        `json:"pay_time"`
+	DeliveryTime     FlexTime        `json:"delivery_time"`
+	ConfirmTime      FlexTime        `json:"confirm_time"`
+	CancelTime       FlexTime        `json:"cancel_time"`
+	UpdatedAt        FlexTime        `json:"updated_at"`
+	GoodsAmount      FlexDecimal     `json:"goods_amount"`
+	ShippingFee      FlexDecimal     `json:"shipping_fee"`
+	TotalPayAmount   FlexDecimal     `json:"total_pay_amount"`
+	IsPaid           *bool           `json:"is_paid"`
+	IsConfirmed      *bool           `json:"is_confirmed"`
+	BuyerID          string          `json:"buyer_id"`
+	BuyerKey         string          `json:"buyer_key"`          // optional pre-hashed buyer key
+	IsRepurchase     *bool           `json:"is_repurchase"`      // nil -> derive from prior paid draw orders
+	DrawKind         string          `json:"draw_kind"`          // optional: "official" | "self_made" (or "官方赏" | "自制赏")
+	DrawBatchID      string          `json:"draw_batch_id"`      // optional draw pool/batch ID
+	BatchCompletedAt FlexTime        `json:"batch_completed_at"` // optional official draw full-batch completion time
+	Items            []OrderItem     `json:"items"`
+	RawJSON          json.RawMessage `json:"-"`
 }
 
 // OrderItem represents one SKU line in a private-site order.
@@ -216,6 +219,8 @@ type OrderItem struct {
 	UnitPrice   FlexDecimal `json:"unit_price"`
 	PaidAmount  FlexDecimal `json:"paid_amount"`
 	UnitCost    FlexDecimal `json:"unit_cost"`
+	IsPresale   *bool       `json:"is_presale"` // optional line-level presale flag for V9.6 mixed orders
+	IsGift      *bool       `json:"is_gift"`
 }
 
 // OrderListResp represents a paginated list of orders from the private-site internal API.

@@ -3,6 +3,7 @@ package task
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ManhattanCafeee/Web_Repo.Feat_ManhattanCafeee/internal/conf"
 )
@@ -137,6 +138,48 @@ func TestSyncGuardsAndErrors(t *testing.T) {
 		err := Sync()
 		if err == nil || !strings.Contains(err.Error(), "unsupported -sync-channel") {
 			t.Fatalf("expected unsupported -sync-channel error, got: %v", err)
+		}
+	})
+
+	t.Run("xhs enrichment targets blocked when xhs.enabled=false", func(t *testing.T) {
+		conf.App.XHSEnabled = false
+		for _, target := range []string{"xhs_product", "xhs_settlement", "xhs_cps"} {
+			conf.Flag.SyncTarget = target
+			err := Sync()
+			if err == nil || !strings.Contains(err.Error(), "xhs.enabled is false") {
+				t.Fatalf("target=%s: expected disabled xhs error, got: %v", target, err)
+			}
+		}
+	})
+
+	t.Run("replay target rejects invalid date format", func(t *testing.T) {
+		conf.Flag.SyncTarget = "replay"
+		conf.Flag.SyncChannel = "xhs"
+		conf.Flag.SyncFrom = "bad-date"
+		conf.Flag.SyncTo = "2026-12-02"
+		err := Sync()
+		if err == nil || !strings.Contains(err.Error(), "invalid -sync-from") {
+			t.Fatalf("expected invalid -sync-from error for replay, got: %v", err)
+		}
+	})
+
+	t.Run("xhs_settlement rejects malformed month and handles month-end rollover", func(t *testing.T) {
+		loc := shanghaiLoc()
+		mar31 := time.Date(2026, 3, 31, 10, 0, 0, 0, loc)
+		if got := previousCalendarMonth(mar31); got != "2026-02" {
+			t.Fatalf("previousCalendarMonth(2026-03-31) = %q, want 2026-02", got)
+		}
+		jan31 := time.Date(2026, 1, 31, 10, 0, 0, 0, loc)
+		if got := previousCalendarMonth(jan31); got != "2025-12" {
+			t.Fatalf("previousCalendarMonth(2026-01-31) = %q, want 2025-12", got)
+		}
+
+		conf.App.XHSEnabled = true
+		conf.Flag.SyncTarget = "xhs_settlement"
+		conf.Flag.SyncFrom = "2026-13"
+		err := Sync()
+		if err == nil || !strings.Contains(err.Error(), "invalid settlement month") {
+			t.Fatalf("expected invalid settlement month error, got: %v", err)
 		}
 	})
 }

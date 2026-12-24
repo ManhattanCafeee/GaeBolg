@@ -135,10 +135,18 @@ erDiagram
         varchar ext_item_id "External item ID; UK"
         varchar ext_sku_code "External SKU code; UK"
         varchar erp_code "Merchant ERP code"
+        varchar barcode "Catalog barcode"
+        varchar spec "SKU specification"
         varchar ip "Business IP"
         varchar category "Business category"
         varchar module_override "Optional module override"
+        tinyint is_presale "Optional presale override"
+        tinyint is_gift "Catalog gift flag"
         decimal unit_cost "Optional unit cost (12,2)"
+        decimal original_price "Catalog original price (12,2)"
+        varchar brand_name "Upstream brand name"
+        varchar xhs_category_name "Upstream XHS category name"
+        varchar meta_source "manual | xhs_catalog"
     }
 
     REFUND_REASON_MAPPING {
@@ -170,9 +178,19 @@ erDiagram
         decimal goods_amount "Goods amount excl shipping (14,2)"
         decimal shipping_fee "Shipping fee (14,2)"
         decimal total_pay_amount "Total paid (14,2)"
+        decimal deposit_amount "Presale deposit (14,2)"
+        decimal merchant_discount "Merchant discount (14,2)"
+        decimal platform_discount "Platform subsidy (14,2)"
+        decimal merchant_actual_receive "Merchant receivable (14,2)"
+        varchar receiver_province "Receiver province"
+        varchar receiver_city "Receiver city"
+        tinyint is_mixed_order "Contains spot + presale lines"
         varchar stage "Receipt stage: before/after"
         varchar buyer_key "Hashed buyer key; IDX(channel,buyer_key,is_paid)"
         tinyint is_repurchase "Draw-module repurchase flag"
+        varchar draw_kind "official | self_made"
+        varchar draw_batch_id "Draw batch/pool ID"
+        datetime batch_completed_at "Official draw full-batch completion time"
         json raw_json "Raw upstream order JSON"
     }
 
@@ -183,10 +201,14 @@ erDiagram
         varchar ext_order_id "External order ID"
         varchar ext_item_id "External item ID"
         varchar ext_sku_code "External SKU code"
+        varchar sku_spec "SKU spec"
         varchar ip "Business IP"
         varchar category "Business category"
         int quantity "Purchased quantity"
+        decimal raw_price "Original list price (14,2)"
         decimal paid_amount "Line paid amount (14,2)"
+        tinyint is_gift "Gift line flag"
+        tinyint is_presale "Presale line flag"
     }
 
     FACT_REFUND {
@@ -200,6 +222,9 @@ erDiagram
         datetime refund_finish_time "Refund finish time"
         decimal refund_goods_amount "Refund goods amount (14,2)"
         decimal refund_freight_amount "Refund freight amount (14,2)"
+        tinyint return_express_refundable "Shipping refundable flag"
+        int receive_abnormal_type "Warehouse receipt abnormal code"
+        varchar return_express_no "Return tracking number"
         varchar stage "Receipt stage: before/after"
         tinyint delay_band "Delay band: -1 or 0..3"
         varchar std_reason "Standard 7-category reason"
@@ -215,8 +240,38 @@ erDiagram
         varchar ext_sku_code "External SKU code"
         varchar ip "Business IP"
         varchar category "Business category"
+        int bought_qty "Original purchased quantity"
         int refunded_qty "Refunded quantity"
         decimal refund_amount "Line refund amount (14,2)"
+        varchar exchange_sku_code "Exchange SKU code"
+    }
+
+    FACT_SETTLEMENT_MONTHLY {
+        uint id PK "ID"
+        varchar channel "Channel; UK(channel,seller_id,month)"
+        varchar seller_id "Seller ID; UK"
+        varchar month "YYYY-MM; UK"
+        varchar bill_status "pending/downloaded/parsed/empty/failed"
+        varchar source "xhs_api | manual"
+        decimal service_fee_actual "Actual platform service fee (14,2)"
+        decimal commission_actual "Actual KOL commission (14,2)"
+        decimal goods_amount_actual "Bill goods amount (14,2)"
+        decimal refund_amount_actual "Bill refund amount (14,2)"
+        int row_count "Parsed bill rows"
+    }
+
+    FACT_ORDER_CPS {
+        uint id PK "ID"
+        varchar channel "Channel; UK(channel,ext_order_id,kol_user_id,detail_key)"
+        varchar seller_id "Seller ID"
+        varchar ext_order_id "External order ID; UK"
+        varchar kol_user_id "KOL user ID; UK"
+        varchar detail_key "Item/SKU key; UK"
+        varchar kol_user_name "KOL display name"
+        decimal carrying_total_amount "Commissionable amount (14,2)"
+        decimal kol_commission_amount "KOL commission (14,2)"
+        int settle_status "CPS settle status"
+        datetime settle_time "Actual CPS settle time"
     }
 
     DWS_REVENUE_DAILY {
@@ -228,12 +283,19 @@ erDiagram
         varchar ip "IP; UK"
         varchar category "Category; UK"
         varchar product_key "Product key; UK"
-        int paid_orders "Paid order count"
+        tinyint is_presale "Presale bucket flag; UK"
+        tinyint is_mixed "Mixed order flag; UK"
+        varchar draw_kind "official | self_made | empty; UK"
+        varchar profit_date "Profit recognition date or 9999-12-31; UK; IDX"
+        int paid_orders "Paid order count (mixed counted on spot only)"
+        int confirmed_orders "Confirmed paid order count"
+        int pre_paid_orders "Presale paid order count"
+        int pre_confirmed_orders "Presale confirmed order count"
         int repurchase_orders "Draw-module repurchase order count"
         decimal revenue "Gross goods revenue (14,2)"
         int refund_orders "Refunded order count"
         decimal refund_amount "Refund goods amount (14,2)"
-        decimal gross_profit "Nullable gross profit (14,2)"
+        decimal gross_profit "Nullable gross profit (14,2; NULL for presale)"
         decimal service_fee_est "Estimated fee (14,2)"
     }
 
@@ -250,6 +312,8 @@ erDiagram
     CHANNEL_APP ||--o{ SYNC_CHECKPOINT : "Sync watermarks"
     CHANNEL_APP ||--o{ FACT_ORDER : "Ingested orders"
     CHANNEL_APP ||--o{ FACT_REFUND : "Ingested refunds"
+    CHANNEL_APP ||--o{ FACT_SETTLEMENT_MONTHLY : "Monthly settlement bills"
     FACT_ORDER ||--o{ FACT_ORDER_ITEM : "Order SKU lines"
+    FACT_ORDER ||--o{ FACT_ORDER_CPS : "KOL CPS settlements"
     FACT_REFUND ||--o{ FACT_REFUND_ITEM : "Refund SKU lines"
     FACT_ORDER ||--o{ FACT_REFUND : "Order after-sales"

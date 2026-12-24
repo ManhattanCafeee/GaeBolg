@@ -18,8 +18,10 @@ type FlagConf struct {
 	Sync        bool
 	HTTPAPITest bool
 
-	// Channel OAuth & sync CLI options
+	// Channel OAuth, sync & live diagnostic probe CLI options
 	XHSAuthCode string
+	XHSProbe    string
+	XHSProbeID  string
 	SyncTarget  string
 	SyncChannel string
 	SyncMode    string
@@ -49,7 +51,9 @@ func LoadFlag() {
 	flag.BoolVar(&Flag.Sync, "sync", false, "sync data in database")
 	flag.BoolVar(&Flag.HTTPAPITest, "httpTest", false, "run HTTP API integration test")
 	flag.StringVar(&Flag.XHSAuthCode, "xhs-auth-code", "", "exchange Xiaohongshu OAuth2 authorization code for tokens")
-	flag.StringVar(&Flag.SyncTarget, "sync-target", "all", "sync target: all | rate | xhs | private_site | dws")
+	flag.StringVar(&Flag.XHSProbe, "xhs-probe", "", "live XHS diagnostic probe: order | after_sale | product | categories | settlement | cps")
+	flag.StringVar(&Flag.XHSProbeID, "xhs-probe-id", "", "target ID or YYYY-MM month for -xhs-probe")
+	flag.StringVar(&Flag.SyncTarget, "sync-target", "all", "sync target: all | rate | xhs | private_site | dws | replay | xhs_product | xhs_settlement | xhs_cps")
 	flag.StringVar(&Flag.SyncChannel, "sync-channel", "all", "channel for dws rebuild: all | xhs | private_site")
 	flag.StringVar(&Flag.SyncMode, "sync-mode", "inc", "channel sync mode: inc | backfill | reconcile")
 	flag.StringVar(&Flag.SyncFrom, "sync-from", "", "backfill start date (YYYY-MM-DD or RFC3339)")

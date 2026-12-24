@@ -97,4 +97,6 @@ func SetupWithDeps(group fiber.Router, deps Deps) {
 	api.Get("/products", h.Products)
 	api.Get("/refund-analysis", h.RefundAnalysis)
 	api.Get("/target-gap", h.TargetGap)
+	api.Get("/presale", h.Presale)
+	api.Get("/draw", h.Draw)
 }

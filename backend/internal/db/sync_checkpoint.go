@@ -16,6 +16,9 @@ const (
 	SyncBizAfterSaleInc      SyncBizType = "after_sale_inc"
 	SyncBizAfterSaleBackfill SyncBizType = "after_sale_backfill"
 	SyncBizProduct           SyncBizType = "product"
+	SyncBizProductCatalog    SyncBizType = "product_catalog"
+	SyncBizSettlementMonthly SyncBizType = "settlement_monthly"
+	SyncBizOrderCPS          SyncBizType = "order_cps"
 )
 
 type SyncStatus string

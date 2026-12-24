@@ -88,6 +88,30 @@ input[type=date]:focus{border-color:var(--violet)}
 .stage-hint{font-size:10.5px;color:var(--txt2);background:rgba(217,119,6,.06);border:1px solid rgba(217,119,6,.22);border-radius:8px;padding:7px 11px;margin-bottom:10px;line-height:1.65;display:none}
 .stage-hint.show{display:block}
 
+/* ---------- V9.6 tabs, clean mode, coverage & mini cards ---------- */
+.page-tabs{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.page-tab{border:1px solid var(--brd);background:rgba(255,255,255,.88);color:var(--txt2);border-radius:10px;padding:7px 15px;font-size:12.5px;font-weight:600;cursor:pointer;transition:.15s}
+.page-tab:hover{border-color:rgba(124,92,246,.55);color:var(--violet)}
+.page-tab.on{background:linear-gradient(135deg,#7c5cf6,#4f7cf6);color:#fff;border-color:transparent;box-shadow:0 6px 16px rgba(124,92,246,.25)}
+.page-panel[hidden]{display:none}
+.clean-btn{border-radius:7px;padding:5px 11px;font-size:11px;font-weight:600;cursor:pointer;border:1px solid rgba(124,92,246,.35);background:#f7f5ff;color:var(--violet)}
+.clean-btn.on{background:var(--violet);color:#fff;border-color:transparent}
+.clean-hint{font-size:11px;color:#5b21b6;background:rgba(124,92,246,.08);border:1px solid rgba(124,92,246,.28);border-radius:8px;padding:4px 9px;display:inline-flex;align-items:center;gap:8px}
+.clean-hint[hidden]{display:none}
+.clean-hint button{border:1px solid rgba(124,92,246,.35);background:#fff;color:var(--violet);border-radius:5px;padding:1px 7px;font-size:10.5px;cursor:pointer}
+.coverage-bar{margin-top:8px;padding:8px 12px;border-radius:10px;background:rgba(8,145,178,.06);border:1px solid rgba(8,145,178,.22);font-size:11.5px;color:var(--txt2);line-height:1.6}
+.coverage-bar b{color:var(--txt)}
+.mini-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-bottom:10px}
+@media(max-width:1100px){.mini-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.mini-card{background:var(--card);border:1px solid var(--brd);border-radius:11px;padding:11px 13px}
+.mini-card .mc-t{font-size:11px;color:var(--txt2);margin-bottom:6px;display:flex;align-items:center;gap:6px}
+.mini-card .mc-v{font-size:21px;font-weight:750;color:var(--txt);font-variant-numeric:tabular-nums}
+.mini-card .mc-s{margin-top:6px;font-size:10.5px;color:var(--txt3);line-height:1.5}
+.dk-row{display:grid;grid-template-columns:1.2fr .8fr 1fr 1fr 1.1fr .9fr;gap:8px;padding:8px 10px;border-bottom:1px solid var(--brd);font-size:12px;align-items:center}
+.dk-row.dk-head{font-size:11px;font-weight:650;color:var(--txt3);background:#f7f9fd;border-radius:8px 8px 0 0}
+.dk-row .settled{color:var(--down);font-weight:600}
+.dk-row .unsettled{color:var(--gold);font-weight:600}
+
 /* ---------- KPI cards ---------- */
 .kpi-wrap{margin-bottom:12px}
 .core-band{background:linear-gradient(135deg,rgba(124,92,246,.06),rgba(8,145,178,.05));border:1px solid rgba(124,92,246,.22);border-radius:12px;padding:10px 12px 11px;margin-bottom:10px}
@@ -248,6 +272,12 @@ input[type=date]:focus{border-color:var(--violet)}
     <button type="button" id="errRetry">重试</button>
   </div>
 
+  <nav class="page-tabs" id="pageTabs">
+    <button type="button" class="page-tab on" data-tab="revenue">营收与售后</button>
+    <button type="button" class="page-tab" data-tab="presale">预售经营</button>
+    <button type="button" class="page-tab" data-tab="draw">抽赏经营</button>
+  </nav>
+
   <section class="card filters">
     <div class="filter-grid">
       <div class="f-item" data-span="2"><label>查询时间</label><div class="date-row"><input type="date" id="startDate"><span>至</span><input type="date" id="endDate"></div></div>
@@ -260,6 +290,8 @@ input[type=date]:focus{border-color:var(--violet)}
     </div>
     <div class="filter-actions">
       <div class="quick"><span class="ql">快捷时间</span><button type="button" data-days="7">最近 7 天</button><button type="button" data-days="30">最近 30 天</button></div>
+      <button type="button" class="clean-btn" id="btnCleanMode" title="按商品行排除预售及截至期末整套未抽完的官方赏，不改动模块勾选">干净口径</button>
+      <span class="clean-hint" id="cleanHint" hidden>干净口径已开：按行排除预售 + 未完售官方赏（不改模块勾选）<button id="cleanOff" type="button">取消</button></span>
       <button type="button" class="btn" id="btnReset">重置</button>
       <button type="button" class="btn btn-primary" id="btnQuery">查询数据</button>
     </div>
@@ -267,10 +299,11 @@ input[type=date]:focus{border-color:var(--violet)}
 
   <div class="stage-hint" id="stageHint"></div>
 
-  <div id="page-revenue">
+  <div id="page-revenue" class="page-panel">
     <section class="kpi-wrap">
       <div class="section-title">营收与售后核心指标 <span style="font-weight:400;color:var(--txt3);font-size:11px">上方 3 张核心卡常驻（★），下方 7 张明细卡；点击任意卡片切换下方图表与分析</span></div>
       <div id="kpiGroups"></div>
+      <div id="v96coverage" class="coverage-bar" style="display:none"></div>
     </section>
 
     <section class="charts" id="chartsSection">
@@ -344,6 +377,37 @@ input[type=date]:focus{border-color:var(--violet)}
       </div>
     </section>
   </div>
+
+  <div id="page-presale" class="page-panel" hidden>
+    <section class="kpi-wrap">
+      <div class="section-title">预售经营 <span style="font-weight:400;color:var(--txt3);font-size:11px">V9.6 口径 · 预售商品与混合单预售行无进货价不计毛利，照常计入净营业额与目标达成率</span></div>
+      <div class="mini-grid" id="presaleKpis"></div>
+    </section>
+    <section class="charts" id="presaleCharts">
+      <div class="card chart-card wide"><div class="chart-head"><div><span class="t">预售净营业额趋势</span><span class="s">本期实线 / 环比期虚线 · 按支付日归期 · 含混合单预售行 · 已扣退款</span></div></div><div class="chart-box" id="ps-trend"></div></div>
+      <div class="card chart-card"><div class="chart-head"><div><span class="t">预售模块结构</span><span class="s">纯预售 vs 预售/现货混合单 · 按净营业额</span></div></div><div class="chart-box" id="ps-module"></div></div>
+      <div class="card chart-card"><div class="chart-head"><div><span class="t">预售渠道结构</span><span class="s">各渠道预售净营业额占比</span></div></div><div class="chart-box" id="ps-channel"></div></div>
+      <div class="card chart-card"><div class="chart-head"><div><span class="t">预售商品 TOP8</span><span class="s">按净营业额 · 预售/混合单预售行</span></div></div><div class="chart-box" id="ps-product"></div></div>
+      <div class="card chart-card"><div class="chart-head"><div><span class="t">毛利口径提示</span><span class="s">为什么这里不显示毛利</span></div></div><div class="chart-box" id="ps-profit"></div></div>
+      <div class="card chart-card wide"><div class="chart-head"><div><span class="t">纯预售 vs 混合单</span><span class="s">按净营业额对比 · 混合单订单数全站仅计 1 笔</span></div></div><div class="chart-box" id="ps-compare"></div></div>
+    </section>
+  </div>
+
+  <div id="page-draw" class="page-panel" hidden>
+    <section class="kpi-wrap">
+      <div class="section-title">抽赏经营 <span style="font-weight:400;color:var(--txt3);font-size:11px">V9.6 口径 · 官方赏按整套完售日 profit_date 计利润，自制赏按支付日实时计，两类营收均按支付日实时计</span></div>
+      <div class="mini-grid" id="drawKpis"></div>
+    </section>
+    <section class="charts" id="drawCharts">
+      <div class="card chart-card wide">
+        <div class="chart-head"><div><span class="t">官方赏 / 自制赏</span><span class="s">按模块与赏别对比净营业额、已计利润与待核算净营业额</span></div></div>
+        <div id="draw-kind-cells"></div>
+        <div id="draw-kind-tbl" class="tg-tbl" style="margin-top:10px"></div>
+        <div id="draw-kind-note" class="gap-verdict"></div>
+      </div>
+      <div class="card chart-card wide"><div class="chart-head"><div><span class="t">抽赏净营业额趋势</span><span class="s">本期实线 / 环比期虚线 · 按支付日归期</span></div></div><div class="chart-box" id="draw-trend"></div></div>
+    </section>
+  </div>
 </div>
 
 <div class="defcard" id="defcard"></div>
@@ -381,7 +445,7 @@ const DEF_FALLBACK = {
   refundOrders:{format:'int',direction:'reverse',name:'退款单数'},
   serviceFee:{format:'money',direction:'reverse',name:'平台服务费'},
   grossProfit:{format:'money',direction:'neutral',name:'毛利'},
-  drawRepurchaseRate:{format:'percent',direction:'positive',name:'抽赏复购率'},
+  drawRepurchaseRate:{format:'percent',direction:'positive',name:'抽赏复购订单占比'},
   gapAttr:{format:'money',direction:'reverse',name:'缺口归因'},
   count:{format:'int'},
   rate:{format:'percent'},
@@ -394,11 +458,13 @@ const initialQuery = (snapshot && snapshot.query) || {};
 const initialFilters = (snapshot && snapshot.filters) || {channels:[],modules:[],ips:[],categories:[]};
 
 const state = {
+  tab: initialQuery.tab || 'revenue',
   start: initialQuery.start_date || '',
   end: initialQuery.end_date || '',
   pStart: initialQuery.compare_start || '',
   pEnd: initialQuery.compare_end || '',
   stage: initialQuery.stage || 'all',
+  cleanMode: !!initialQuery.clean_mode,
   metric: initialQuery.metric || BOOT.default_metric || 'netRevenue',
   channel: new Set(initialQuery.channels && initialQuery.channels.length ? initialQuery.channels : (initialFilters.channels || [])),
   module: new Set(initialQuery.modules && initialQuery.modules.length ? initialQuery.modules : (initialFilters.modules || [])),
@@ -560,6 +626,8 @@ function buildBaseParams(includeMetric){
   if(state.pStart)p.set('compare_start',state.pStart);
   if(state.pEnd)p.set('compare_end',state.pEnd);
   if(state.stage&&state.stage!=='all')p.set('stage',state.stage);
+  if(state.cleanMode&&state.tab==='revenue')p.set('clean_mode','1');
+  if(state.tab&&state.tab!=='revenue')p.set('tab',state.tab);
   const addMS=(k,param)=>{
     const cfg=MS_CFG[k];
     if(cfg.items.length>0 && cfg.set.size>0 && cfg.set.size<cfg.items.length){
@@ -681,15 +749,15 @@ function updateStageHint(){
 
 /* ============ Empty States ============ */
 function renderWarehouseEmpty(){
-  document.getElementById('kpiGroups').innerHTML=
-    '<div class="card wh-empty"><b>当前周期暂无已同步数据</b><br>数据仓库 <code>dws_revenue_daily</code> 尚未入库订单记录。<br>请先执行渠道订单同步（<code>xhs</code> / <code>private_site</code>）与 DWS 汇总重建后再刷新本页。</div>';
-  document.getElementById('chartsSection').style.display='none';
+  const html='<div class="card wh-empty" style="grid-column:1/-1"><b>当前周期暂无已同步数据</b><br>数据仓库 <code>dws_revenue_daily</code> 尚未入库订单记录。<br>请先执行渠道订单同步（<code>xhs</code> / <code>private_site</code>）与 DWS 汇总重建后再刷新本页。</div>';
+  ['kpiGroups','presaleKpis','drawKpis'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=html;});
+  ['chartsSection','presaleCharts','drawCharts','v96coverage'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
 }
 function renderEmptySelection(){
-  document.getElementById('kpiGroups').innerHTML=
-    '<div class="card empty">当前有筛选维度未勾选任何项，暂无可统计数据<br><button type="button" id="emptyClearSel">一键重置筛选</button></div>';
-  document.getElementById('emptyClearSel')?.addEventListener('click',resetFilters);
-  document.getElementById('chartsSection').style.display='none';
+  const html='<div class="card empty" style="grid-column:1/-1">当前有筛选维度未勾选任何项，暂无可统计数据<br><button type="button" class="empty-clear-sel">一键重置筛选</button></div>';
+  ['kpiGroups','presaleKpis','drawKpis'].forEach(id=>{const el=document.getElementById(id);if(el)el.innerHTML=html;});
+  document.querySelectorAll('.empty-clear-sel').forEach(btn=>btn.addEventListener('click',resetFilters));
+  ['chartsSection','presaleCharts','drawCharts','v96coverage'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
 }
 
 /* ============ KPI Rendering ============ */
@@ -749,7 +817,9 @@ function renderKPI(){
     }
 
     const star=coreMode?'<span class="star" title="核心指标">★</span>':'';
-    const estBadge=card.estimated?'<span class="tag est" title="按配置费率估算">预估</span>':'';
+    const estBadge=key==='serviceFee'
+      ?(card.estimated?'<span class="tag est" title="按配置费率估算或含未出账月份">预估</span>':'<span class="tag est" style="color:var(--down);border-color:rgba(18,168,112,.35);background:rgba(18,168,112,.08)" title="来自已解析的月度结算单">真实结算</span>')
+      :(card.estimated?'<span class="tag est" title="估算值">预估</span>':'');
     const pendBadge=card.pending_definition?'<span class="tag" title="存在未配置单位成本的 SKU">待补成本</span>':'';
     const cmp=lenDiff?'<span class="lbl" title="环比期天数不同，累计值不可直接对比">⚠天数不同</span>':'';
     const tgtHint=key==='netRevenue'&&parseNum(card.target_rate_hint)!==null
@@ -1326,9 +1396,128 @@ function renderGapCard(){
   }
 }
 
+/* ============ V9.6 Coverage, Presale & Draw Rendering ============ */
+function syncTabUI(){
+  document.querySelectorAll('.page-tab').forEach(b=>b.classList.toggle('on',b.dataset.tab===state.tab));
+  document.getElementById('page-revenue').hidden=state.tab!=='revenue';
+  document.getElementById('page-presale').hidden=state.tab!=='presale';
+  document.getElementById('page-draw').hidden=state.tab!=='draw';
+  const cleanBtn=document.getElementById('btnCleanMode');
+  const cleanHint=document.getElementById('cleanHint');
+  if(cleanBtn){
+    cleanBtn.style.display=state.tab==='revenue'?'':'none';
+    cleanBtn.classList.toggle('on',state.cleanMode);
+  }
+  if(cleanHint)cleanHint.hidden=!(state.tab==='revenue'&&state.cleanMode);
+}
+
+function renderCoverageBar(){
+  const box=document.getElementById('v96coverage');
+  const cov=snapshot&&snapshot.summary&&snapshot.summary.gross_profit_coverage;
+  if(!box||!cov){if(box)box.style.display='none';return;}
+  const elig=parseNum(cov.eligible_net_revenue)||0,pend=parseNum(cov.pending_net_revenue)||0;
+  if(elig===0&&pend===0){box.style.display='none';return;}
+  const rate=parseNum(cov.coverage_rate);
+  const margin=parseNum(cov.cohort_margin_rate);
+  box.style.display='';
+  box.innerHTML='<b>本期支付队列毛利覆盖</b> · 可核算净额 <b>'+esc(fmtMoney(elig))+'</b> · 待核算净额 <b>'+esc(fmtMoney(pend))+
+    '</b>（预售行 + 未完售官方赏） · 覆盖率 <b>'+(rate!==null?(rate*100).toFixed(1)+'%':'—')+
+    '</b> · 同队列毛利率 <b>'+(margin!==null?(margin*100).toFixed(1)+'%':(cov.cost_complete?'—':'待补成本'))+'</b>';
+}
+
+function renderMiniCardHTML(c){
+  const v=parseNum(c.value),pv=parseNum(c.prev_value),ch=parseNum(c.change_rate),pp=parseNum(c.pp_change);
+  let valTxt='—';
+  if(c.has_sample&&v!==null){
+    if(c.format==='percent')valTxt=(v*100).toFixed(1)+'%';
+    else if(c.format==='money')valTxt=fmtMoney(v);
+    else valTxt=Math.round(v).toLocaleString('zh-CN');
+  }
+  let foot='<span class="lbl">'+(c.pending_definition?esc(c.note||'无进货价 · 不可计算'):'无有效样本')+'</span>';
+  if(c.has_sample&&v!==null&&pv!==null){
+    const up=v>=pv,cls=up?'up':'down',arrow=up?'▲':'▼';
+    const pct=c.format==='percent'
+      ?(Math.abs(pp!==null?pp:((v-pv)*100)).toFixed(1)+' 个百分点')
+      :(ch!==null?((ch>=0?'+':'')+(ch*100).toFixed(1)+'%'):'本期新增');
+    foot='环比 <span class="chg '+cls+'">'+arrow+' '+esc(pct)+'</span>'+(c.note?' · '+esc(c.note):'');
+  }else if(c.has_sample&&c.note){
+    foot=esc(c.note);
+  }
+  return '<div class="mini-card"><div class="mc-t">'+esc(c.title)+'</div><div class="mc-v"'+(c.pending_definition?' style="color:var(--gold)"':'')+'>'+esc(valTxt)+'</div><div class="mc-s">'+foot+'</div></div>';
+}
+
+function renderPresalePage(){
+  const ps=snapshot&&snapshot.presale;
+  const kpiEl=document.getElementById('presaleKpis');
+  const chEl=document.getElementById('presaleCharts');
+  if(!ps){
+    kpiEl.innerHTML='<div class="card empty" style="grid-column:1/-1">正在加载预售数据…</div>';
+    if(chEl)chEl.style.display='none';
+    return;
+  }
+  if(chEl)chEl.style.display='';
+  kpiEl.innerHTML=(ps.cards||[]).map(renderMiniCardHTML).join('');
+  document.getElementById('ps-profit').innerHTML='<div class="gap-verdict"><b>为什么没有毛利：</b>'+esc(ps.profit_note||'')+'</div>';
+  if(!ps.has_data){
+    ['ps-trend','ps-module','ps-channel','ps-product','ps-compare'].forEach(id=>{
+      const el=document.getElementById(id);if(el)el.innerHTML='<div class="empty">当前筛选下没有预售订单</div>';
+    });
+    return;
+  }
+  drawLine('ps-trend',[
+    {name:'本期',color:'#7c5cf6',data:(ps.trend_current||[]).map(p=>({x:p.date,y:parseNum(p.value)||0}))},
+    {name:'环比期',color:'#0891b2',dash:true,data:(ps.trend_compare||[]).map(p=>({x:p.date,y:parseNum(p.value)||0}))}
+  ],'netRevenue',false);
+  drawBars('ps-module',(ps.by_module||[]).map(x=>({name:x.name,value:parseNum(x.value)||0,note:x.sub||''})),'netRevenue','暂无预售模块数据');
+  drawPie('ps-channel',(ps.by_channel||[]).map(x=>({name:channelLabel(x.name),value:parseNum(x.value)||0,raw:x.name})),'netRevenue',CH_COLOR);
+  drawBars('ps-product',(ps.top_products||[]).map(x=>({name:x.name,value:parseNum(x.value)||0})),'netRevenue','暂无预售商品数据');
+  drawBars('ps-compare',(ps.pure_vs_mixed||[]).map(x=>({name:x.name,value:parseNum(x.value)||0,note:'占比 '+((parseNum(x.share)||0)*100).toFixed(1)+'%'})),'netRevenue','暂无对比数据');
+}
+
+function renderDrawPage(){
+  const dr=snapshot&&snapshot.draw;
+  const kpiEl=document.getElementById('drawKpis');
+  const chEl=document.getElementById('drawCharts');
+  if(!dr){
+    kpiEl.innerHTML='<div class="card empty" style="grid-column:1/-1">正在加载抽赏数据…</div>';
+    if(chEl)chEl.style.display='none';
+    return;
+  }
+  if(chEl)chEl.style.display='';
+  kpiEl.innerHTML=(dr.cards||[]).map(renderMiniCardHTML).join('');
+  const cell=(k,v,s)=>'<div class="stat-cell"><div class="k">'+esc(k)+'</div><div class="v">'+esc(v)+'</div><div class="s">'+esc(s)+'</div></div>';
+  document.getElementById('draw-kind-cells').innerHTML='<div class="stat-grid">'+
+    cell('官方赏净营业额',fmtMoney(dr.official_net_revenue),'按支付日入账 · 利润等整套抽完')+
+    cell('自制赏净营业额',fmtMoney(dr.self_made_net_revenue),'按支付日入账 · 利润实时计')+
+    cell('官方赏已计利润',dr.official_recognized_gp!=null?fmtMoney(dr.official_recognized_gp):'—','完售日落在区间内的官方赏毛利')+
+    cell('官方赏待核算净营业额',fmtMoney(dr.official_waiting_net_revenue),'截至查询期末累计未完售官方赏支付净额')+
+    cell('自制赏实时利润',dr.self_made_recognized_gp!=null?fmtMoney(dr.self_made_recognized_gp):'—','按支付日归期，已计入毛利卡')+
+  '</div>';
+  const rows=dr.table||[];
+  if(!rows.length){
+    document.getElementById('draw-kind-tbl').innerHTML='<div class="empty">当前筛选下没有抽赏订单</div>';
+  }else{
+    document.getElementById('draw-kind-tbl').innerHTML=
+      '<div class="dk-row dk-head"><div>模块</div><div>赏别</div><div>净营业额</div><div>已计利润</div><div>待核算净营业额</div><div>利润口径</div></div>'+
+      rows.map(r=>'<div class="dk-row"><div>'+esc(r.module)+'</div><div>'+esc(r.draw_kind_label)+'</div><div>'+esc(fmtMoney(r.net_revenue))+
+        '</div><div>'+esc(r.recognized_profit!=null?fmtMoney(r.recognized_profit):'—')+'</div><div>'+esc(fmtMoney(r.waiting_net_revenue))+
+        '</div><div class="'+(r.settled?'settled':'unsettled')+'">'+esc(r.status_label)+'</div></div>').join('');
+  }
+  document.getElementById('draw-kind-note').innerHTML='<b>口径：</b>'+esc(dr.note||'');
+  if(!dr.has_data){
+    document.getElementById('draw-trend').innerHTML='<div class="empty">当前筛选下没有抽赏趋势数据</div>';
+  }else{
+    drawLine('draw-trend',[
+      {name:'本期',color:'#7c5cf6',data:(dr.trend_current||[]).map(p=>({x:p.date,y:parseNum(p.value)||0}))},
+      {name:'环比期',color:'#0891b2',dash:true,data:(dr.trend_compare||[]).map(p=>({x:p.date,y:parseNum(p.value)||0}))}
+    ],'netRevenue',false);
+  }
+}
+
 /* ============ Master Render ============ */
 function renderAll(){
   if(defVisible())closeDef();
+  syncTabUI();
   updateHeaderMeta();
   updateStageHint();
 
@@ -1336,8 +1525,15 @@ function renderAll(){
     renderWarehouseEmpty();
     return;
   }
+  if(hasEmptySelection()){
+    renderEmptySelection();
+    return;
+  }
+  if(state.tab==='presale'){renderPresalePage();return;}
+  if(state.tab==='draw'){renderDrawPage();return;}
   document.getElementById('chartsSection').style.display='';
   renderKPI();
+  renderCoverageBar();
   renderTrendCard();
   ALL_DIMS.forEach(renderDimCard);
   renderProductsCard();
@@ -1364,7 +1560,7 @@ function syncDateInputs(){
 function resetFilters(){
   Object.assign(state,{
     start:DEFAULT_DATES.start,end:DEFAULT_DATES.end,pStart:DEFAULT_DATES.pStart,pEnd:DEFAULT_DATES.pEnd,
-    stage:'all',metric:BOOT.default_metric||'netRevenue',barSearch:'',barExpanded:false,quickDays:30
+    stage:'all',cleanMode:false,metric:BOOT.default_metric||'netRevenue',barSearch:'',barExpanded:false,quickDays:30
   });
   ALL_DIMS.forEach(d=>{state.view[d]='summary';});
   Object.keys(MS_CFG).forEach(k=>{
@@ -1435,6 +1631,24 @@ function bindEvents(){
   document.getElementById('btnReset').addEventListener('click',resetFilters);
   document.getElementById('btnQuery').addEventListener('click',fetchSnapshot);
   document.getElementById('errRetry').addEventListener('click',fetchSnapshot);
+
+  document.querySelectorAll('.page-tab').forEach(btn=>btn.addEventListener('click',()=>{
+    const next=btn.dataset.tab||'revenue';
+    if(state.tab===next)return;
+    state.tab=next;
+    syncTabUI();
+    fetchSnapshot();
+  }));
+  document.getElementById('btnCleanMode')?.addEventListener('click',()=>{
+    state.cleanMode=!state.cleanMode;
+    syncTabUI();
+    fetchSnapshot();
+  });
+  document.getElementById('cleanOff')?.addEventListener('click',()=>{
+    state.cleanMode=false;
+    syncTabUI();
+    fetchSnapshot();
+  });
 
   document.addEventListener('click',e=>{
     const q=e.target.closest?e.target.closest('.q[data-def]'):null;

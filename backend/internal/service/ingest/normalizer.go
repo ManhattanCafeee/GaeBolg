@@ -12,6 +12,7 @@ import (
 const (
 	ModuleXHSSpot    = "小红书现货商城"
 	ModuleXHSPresale = "小红书预售商城"
+	ModuleXHSMixed   = "小红书预售/现货混合商城"
 	ModuleXHSOther   = "小红书其他"
 )
 
@@ -135,6 +136,41 @@ func IsSentinelTime(t time.Time) bool {
 	return t.IsZero() || t.Unix() == 0
 }
 
+// IsPresaleDeliveryMode reports whether an upstream SKU deliveryMode explicitly indicates presale.
+func IsPresaleDeliveryMode(mode string) bool {
+	m := strings.ToLower(strings.TrimSpace(mode))
+	if m == "" {
+		return false
+	}
+	return strings.Contains(m, "presale") || strings.Contains(m, "pre_sale") || strings.Contains(m, "预售")
+}
+
+// IsSpotDeliveryMode reports whether an upstream SKU deliveryMode explicitly indicates spot/in-stock fulfillment.
+func IsSpotDeliveryMode(mode string) bool {
+	m := strings.ToLower(strings.TrimSpace(mode))
+	switch m {
+	case "spot", "normal", "in_stock", "instock", "regular", "现货":
+		return true
+	default:
+		return strings.Contains(m, "spot") || strings.Contains(m, "现货")
+	}
+}
+
+// resolveXHSLinePresale resolves line-level presale status while allowing explicit line-level spot
+// deliveryMode or per-SKU deposit differentiation to override order-level presale hints.
+func resolveXHSLinePresale(delivMode string, lineDeposit decimal.Decimal, orderLevelPresale, lineDepositDifferentiates bool) bool {
+	if lineDeposit.IsPositive() || IsPresaleDeliveryMode(delivMode) {
+		return true
+	}
+	if IsSpotDeliveryMode(delivMode) {
+		return false
+	}
+	if lineDepositDifferentiates {
+		return false
+	}
+	return orderLevelPresale
+}
+
 // NormalizeXHSOrder converts a Xiaohongshu order.getOrderDetail payload into RawOrderDetail.
 func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json.RawMessage, cfg NormalizerConfig) *RawOrderDetail {
 	loc := cfg.loc()
@@ -144,6 +180,9 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 	deliveryTime := NormalizeUnixTime(detail.DeliveryTime, loc)
 	confirmTime := NormalizeUnixTime(detail.FinishTime, loc)
 	cancelTime := NormalizeUnixTime(detail.CancelTime, loc)
+	promiseLastDeliveryTime := NormalizeUnixTime(detail.PromiseLastDeliveryTime, loc)
+	presaleDeliveryStartTime := NormalizeUnixTime(detail.PresaleDeliveryStartTime, loc)
+	presaleDeliveryEndTime := NormalizeUnixTime(detail.PresaleDeliveryEndTime, loc)
 	extUpdatedPtr := NormalizeUnixTime(detail.UpdateTime, loc)
 
 	// Guard against zero time.Time{} which MySQL 8.4 strict mode rejects for DATETIME(3) NOT NULL columns.
@@ -170,6 +209,11 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 	if goods.IsNegative() {
 		goods = decimal.Zero
 	}
+	depositAmt := CentsToYuan(detail.TotalDepositAmount)
+	merchantDisc := CentsToYuan(detail.TotalMerchantDiscount)
+	platformDisc := CentsToYuan(detail.TotalRedDiscount)
+	merchantActual := CentsToYuan(detail.MerchantActualReceiveAmount)
+	changePrice := CentsToYuan(detail.TotalChangePriceAmount)
 
 	isPaid := payTime != nil
 	isConfirmed := confirmTime != nil
@@ -182,6 +226,10 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 	if extOrderID == "" {
 		extOrderID = detail.OrderID
 	}
+	originalOrderID := detail.OriginalPackageID
+	if originalOrderID == "" {
+		originalOrderID = detail.OriginalOrderID
+	}
 	packageType := detail.PackageType
 	if packageType == 0 && detail.OrderType != 0 {
 		packageType = detail.OrderType
@@ -193,6 +241,51 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 	afterSaleStatus := detail.PackageAfterSalesStatus
 	if afterSaleStatus == 0 {
 		afterSaleStatus = detail.OrderAfterSalesStatus
+	}
+	orderLevelPresale := packageType == xhs.PackageTypeDepositPre ||
+		packageType == xhs.PackageTypeFullPresale ||
+		presaleDeliveryStartTime != nil ||
+		depositAmt.IsPositive()
+
+	// If the order is not explicitly a full-presale package and some SKUs carry per-SKU deposits while
+	// others have zero deposit, let per-SKU deposits differentiate presale vs spot lines instead of
+	// propagating header-level deposit/presale hints onto every line.
+	hasLineDepositPos, hasLineDepositZero := false, false
+	for _, it := range detail.ItemList {
+		for _, sku := range it.SkuList {
+			if sku.DepositAmountPerSku > 0 {
+				hasLineDepositPos = true
+			} else {
+				hasLineDepositZero = true
+			}
+		}
+	}
+	for _, g := range detail.SkuList {
+		if len(g.SkuDetailList) > 0 {
+			for _, sku := range g.SkuDetailList {
+				if sku.DepositAmountPerSku > 0 {
+					hasLineDepositPos = true
+				} else {
+					hasLineDepositZero = true
+				}
+			}
+		} else {
+			if g.TotalDepositAmount > 0 {
+				hasLineDepositPos = true
+			} else {
+				hasLineDepositZero = true
+			}
+		}
+	}
+	lineDepositDifferentiates := packageType != xhs.PackageTypeFullPresale && hasLineDepositPos && hasLineDepositZero
+
+	expressNo := strings.TrimSpace(detail.ExpressTrackingNo)
+	expressCode := strings.TrimSpace(detail.ExpressCompanyCode)
+	if expressNo == "" && len(detail.SimpleDeliveryPackageList) > 0 {
+		expressNo = strings.TrimSpace(detail.SimpleDeliveryPackageList[0].ExpressTrackingNo)
+		if expressCode == "" {
+			expressCode = strings.TrimSpace(detail.SimpleDeliveryPackageList[0].ExpressCompanyCode)
+		}
 	}
 
 	var items []NormalizedOrderItem
@@ -215,20 +308,37 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 				if qty <= 0 {
 					qty = it.ItemQuantity
 				}
+				qtyDec := decimal.NewFromInt(int64(qty))
 				unitPrice := CentsToYuan(sku.PricePerSku)
-				linePaid := CentsToYuan(sku.PaidAmountPerSku).Mul(decimal.NewFromInt(int64(qty)))
+				rawPrice := CentsToYuan(sku.RawPricePerSku)
+				linePaid := CentsToYuan(sku.PaidAmountPerSku).Mul(qtyDec)
+				lineMerchDisc := CentsToYuan(sku.MerchantDiscountPerSku).Mul(qtyDec)
+				linePlatDisc := CentsToYuan(sku.RedDiscountPerSku).Mul(qtyDec)
+				lineTax := CentsToYuan(sku.TaxPerSku).Mul(qtyDec)
+				lineDeposit := CentsToYuan(sku.DepositAmountPerSku).Mul(qtyDec)
+				linePresale := resolveXHSLinePresale("", lineDeposit, orderLevelPresale, lineDepositDifferentiates)
 				items = append(items, NormalizedOrderItem{
-					Channel:     ChannelXHS,
-					ExtOrderID:  extOrderID,
-					ExtItemID:   itemID,
-					ExtSkuCode:  sku.SkuCode,
-					ErpCode:     erp,
-					ProductName: name,
-					IP:          DefaultDimUnknown,
-					Category:    DefaultDimUnknown,
-					Quantity:    qty,
-					UnitPrice:   unitPrice,
-					PaidAmount:  linePaid,
+					Channel:          ChannelXHS,
+					ExtOrderID:       extOrderID,
+					ExtItemID:        itemID,
+					ExtSkuCode:       sku.SkuCode,
+					ErpCode:          erp,
+					Barcode:          sku.Barcode,
+					ProductName:      name,
+					SkuSpec:          it.ItemSpec,
+					ImageURL:         it.ItemImage,
+					IP:               DefaultDimUnknown,
+					Category:         DefaultDimUnknown,
+					Quantity:         qty,
+					RawPrice:         rawPrice,
+					UnitPrice:        unitPrice,
+					PaidAmount:       linePaid,
+					MerchantDiscount: lineMerchDisc,
+					PlatformDiscount: linePlatDisc,
+					TaxAmount:        lineTax,
+					DepositAmount:    lineDeposit,
+					IsGift:           int(it.ItemTag) == 1,
+					IsPresale:        linePresale,
 				})
 			}
 		} else {
@@ -238,17 +348,24 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 				unitPrice = linePaid.Div(decimal.NewFromInt(int64(it.ItemQuantity))).Round(2)
 			}
 			items = append(items, NormalizedOrderItem{
-				Channel:     ChannelXHS,
-				ExtOrderID:  extOrderID,
-				ExtItemID:   it.ItemID,
-				ExtSkuCode:  "",
-				ErpCode:     it.ErpCode,
-				ProductName: it.ItemName,
-				IP:          DefaultDimUnknown,
-				Category:    DefaultDimUnknown,
-				Quantity:    it.ItemQuantity,
-				UnitPrice:   unitPrice,
-				PaidAmount:  linePaid,
+				Channel:          ChannelXHS,
+				ExtOrderID:       extOrderID,
+				ExtItemID:        it.ItemID,
+				ExtSkuCode:       "",
+				ErpCode:          it.ErpCode,
+				ProductName:      it.ItemName,
+				SkuSpec:          it.ItemSpec,
+				ImageURL:         it.ItemImage,
+				IP:               DefaultDimUnknown,
+				Category:         DefaultDimUnknown,
+				Quantity:         it.ItemQuantity,
+				UnitPrice:        unitPrice,
+				PaidAmount:       linePaid,
+				MerchantDiscount: CentsToYuan(it.TotalMerchantDiscount),
+				PlatformDiscount: CentsToYuan(it.TotalRedDiscount),
+				TaxAmount:        CentsToYuan(it.TotalTaxAmount),
+				IsGift:           int(it.ItemTag) == 1,
+				IsPresale:        orderLevelPresale,
 			})
 		}
 	}
@@ -256,6 +373,8 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 	// Live order.getOrderDetail returns a top-level skuList (with skuDetailList pricing) instead of itemList.
 	if len(items) == 0 {
 		for _, group := range detail.SkuList {
+			delivMode := strings.TrimSpace(string(group.DeliveryMode))
+			groupGift := int(group.SkuTag) == 1
 			if len(group.SkuDetailList) > 0 {
 				for _, sku := range group.SkuDetailList {
 					itemID := sku.ItemID
@@ -282,6 +401,14 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 					if skuCode == "" {
 						skuCode = group.SkuID
 					}
+					erp := sku.ErpCode
+					if erp == "" {
+						erp = group.ErpCode
+					}
+					barcode := sku.Barcode
+					if barcode == "" {
+						barcode = group.Barcode
+					}
 					qty := sku.Quantity
 					if qty <= 0 {
 						qty = group.Quantity
@@ -289,20 +416,38 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 					if qty <= 0 {
 						qty = 1
 					}
+					qtyDec := decimal.NewFromInt(int64(qty))
 					unitPrice := CentsToYuan(sku.PricePerSku)
-					linePaid := CentsToYuan(sku.PaidAmountPerSku).Mul(decimal.NewFromInt(int64(qty)))
+					rawPrice := CentsToYuan(sku.RawPricePerSku)
+					linePaid := CentsToYuan(sku.PaidAmountPerSku).Mul(qtyDec)
+					lineMerchDisc := CentsToYuan(sku.MerchantDiscountPerSku).Mul(qtyDec)
+					linePlatDisc := CentsToYuan(sku.RedDiscountPerSku).Mul(qtyDec)
+					lineTax := CentsToYuan(sku.TaxPerSku).Mul(qtyDec)
+					lineDeposit := CentsToYuan(sku.DepositAmountPerSku).Mul(qtyDec)
+					linePresale := resolveXHSLinePresale(delivMode, lineDeposit, orderLevelPresale, lineDepositDifferentiates)
 					items = append(items, NormalizedOrderItem{
-						Channel:     ChannelXHS,
-						ExtOrderID:  extOrderID,
-						ExtItemID:   itemID,
-						ExtSkuCode:  skuCode,
-						ErpCode:     sku.ErpCode,
-						ProductName: name,
-						IP:          DefaultDimUnknown,
-						Category:    DefaultDimUnknown,
-						Quantity:    qty,
-						UnitPrice:   unitPrice,
-						PaidAmount:  linePaid,
+						Channel:          ChannelXHS,
+						ExtOrderID:       extOrderID,
+						ExtItemID:        itemID,
+						ExtSkuCode:       skuCode,
+						ErpCode:          erp,
+						Barcode:          barcode,
+						ProductName:      name,
+						SkuSpec:          group.SkuSpec,
+						ImageURL:         group.SkuImage,
+						IP:               DefaultDimUnknown,
+						Category:         DefaultDimUnknown,
+						Quantity:         qty,
+						RawPrice:         rawPrice,
+						UnitPrice:        unitPrice,
+						PaidAmount:       linePaid,
+						MerchantDiscount: lineMerchDisc,
+						PlatformDiscount: linePlatDisc,
+						TaxAmount:        lineTax,
+						DepositAmount:    lineDeposit,
+						IsGift:           groupGift,
+						IsPresale:        linePresale,
+						DeliveryMode:     delivMode,
 					})
 				}
 				continue
@@ -317,46 +462,98 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 			if name == "" {
 				name = group.ItemName
 			}
+			lineDeposit := CentsToYuan(group.TotalDepositAmount)
+			linePresale := resolveXHSLinePresale(delivMode, lineDeposit, orderLevelPresale, lineDepositDifferentiates)
 			items = append(items, NormalizedOrderItem{
-				Channel:     ChannelXHS,
-				ExtOrderID:  extOrderID,
-				ExtItemID:   group.ItemID,
-				ExtSkuCode:  group.SkuID,
-				ErpCode:     "",
-				ProductName: name,
-				IP:          DefaultDimUnknown,
-				Category:    DefaultDimUnknown,
-				Quantity:    qty,
-				UnitPrice:   unitPrice,
-				PaidAmount:  linePaid,
+				Channel:          ChannelXHS,
+				ExtOrderID:       extOrderID,
+				ExtItemID:        group.ItemID,
+				ExtSkuCode:       group.SkuID,
+				ErpCode:          group.ErpCode,
+				Barcode:          group.Barcode,
+				ProductName:      name,
+				SkuSpec:          group.SkuSpec,
+				ImageURL:         group.SkuImage,
+				IP:               DefaultDimUnknown,
+				Category:         DefaultDimUnknown,
+				Quantity:         qty,
+				RawPrice:         CentsToYuan(group.RawPrice),
+				UnitPrice:        unitPrice,
+				PaidAmount:       linePaid,
+				MerchantDiscount: CentsToYuan(group.TotalMerchantDiscount),
+				PlatformDiscount: CentsToYuan(group.TotalRedDiscount),
+				TaxAmount:        CentsToYuan(group.TotalTaxAmount),
+				DepositAmount:    lineDeposit,
+				IsGift:           groupGift,
+				IsPresale:        linePresale,
+				DeliveryMode:     delivMode,
 			})
 		}
 	}
 
+	module := MapXHSModule(packageType)
+	hasPresale, hasSpot := false, false
+	for _, it := range items {
+		if it.IsPresale {
+			hasPresale = true
+		} else {
+			hasSpot = true
+		}
+	}
+	isMixed := hasPresale && hasSpot
+	if isMixed {
+		module = ModuleXHSMixed
+	} else if hasPresale && !hasSpot && module == ModuleXHSSpot {
+		module = ModuleXHSPresale
+	}
+
 	return &RawOrderDetail{
 		Order: NormalizedOrder{
-			Channel:         ChannelXHS,
-			SellerID:        sellerID,
-			ExtOrderID:      extOrderID,
-			OriginalOrderID: detail.OriginalPackageID,
-			PackageType:     packageType,
-			Module:          MapXHSModule(packageType),
-			OrderStatus:     orderStatus,
-			AfterSaleStatus: afterSaleStatus,
-			OrderTime:       orderTime,
-			PayTime:         payTime,
-			DeliveryTime:    deliveryTime,
-			ConfirmTime:     confirmTime,
-			CancelTime:      cancelTime,
-			ExtUpdatedAt:    extUpdated,
-			GoodsAmount:     goods,
-			ShippingFee:     shipping,
-			TotalPayAmount:  totalPay,
-			IsPaid:          isPaid,
-			IsConfirmed:     isConfirmed,
-			Stage:           stage,
-			RawJSON:         raw,
-			Items:           items,
+			Channel:                  ChannelXHS,
+			SellerID:                 sellerID,
+			ExtOrderID:               extOrderID,
+			OriginalOrderID:          originalOrderID,
+			PackageType:              packageType,
+			Module:                   module,
+			OrderStatus:              orderStatus,
+			AfterSaleStatus:          afterSaleStatus,
+			OrderTime:                orderTime,
+			PayTime:                  payTime,
+			DeliveryTime:             deliveryTime,
+			ConfirmTime:              confirmTime,
+			CancelTime:               cancelTime,
+			PromiseLastDeliveryTime:  promiseLastDeliveryTime,
+			PresaleDeliveryStartTime: presaleDeliveryStartTime,
+			PresaleDeliveryEndTime:   presaleDeliveryEndTime,
+			ExtUpdatedAt:             extUpdated,
+			GoodsAmount:              goods,
+			ShippingFee:              shipping,
+			TotalPayAmount:           totalPay,
+			DepositAmount:            depositAmt,
+			MerchantDiscount:         merchantDisc,
+			PlatformDiscount:         platformDisc,
+			MerchantActualReceive:    merchantActual,
+			ChangePriceAmount:        changePrice,
+			PaymentType:              int(detail.PaymentType),
+			ExpressCompanyCode:       expressCode,
+			ExpressTrackingNo:        expressNo,
+			LogisticsMode:            strings.TrimSpace(detail.Logistics),
+			PlanInfoName:             strings.TrimSpace(detail.PlanInfoName),
+			IsUnpack:                 detail.Unpack || len(detail.SimpleDeliveryPackageList) > 1,
+			ReceiverCountry:          strings.TrimSpace(detail.ReceiverCountryName),
+			ReceiverProvince:         strings.TrimSpace(detail.ReceiverProvinceName),
+			ReceiverCity:             strings.TrimSpace(detail.ReceiverCityName),
+			ReceiverDistrict:         strings.TrimSpace(detail.ReceiverDistrictName),
+			CustomerRemark:           strings.TrimSpace(detail.CustomerRemark),
+			SellerRemark:             strings.TrimSpace(detail.SellerRemark),
+			SellerRemarkFlag:         int(detail.SellerRemarkFlag),
+			OpenAddressID:            strings.TrimSpace(detail.OpenAddressID),
+			IsPaid:                   isPaid,
+			IsConfirmed:              isConfirmed,
+			IsMixedOrder:             isMixed,
+			Stage:                    stage,
+			RawJSON:                  raw,
+			Items:                    items,
 		},
 	}
 }
@@ -367,6 +564,9 @@ func NormalizeXHSRefund(sellerID string, detail *xhs.AfterSaleDetailResp, raw js
 
 	applyTime := NormalizeUnixTime(detail.CreatedAt, loc)
 	refundFinishTime := NormalizeUnixTime(detail.RefundTime, loc)
+	fillExpressTime := NormalizeUnixTime(detail.FillExpressTime, loc)
+	expressSignTime := NormalizeUnixTime(detail.ExpressSignTime, loc)
+	autoReceiveDeadline := NormalizeUnixTime(detail.AutoReceiveDeadline, loc)
 	extUpdatedPtr := NormalizeUnixTime(detail.UpdatedAt, loc)
 	var extUpdated time.Time
 	switch {
@@ -391,19 +591,28 @@ func NormalizeXHSRefund(sellerID string, detail *xhs.AfterSaleDetailResp, raw js
 	skuSum := decimal.Zero
 	for _, s := range detail.Skus {
 		amt := ParseRefundAmount(s.ReturnPrice, cfg.RefundAmountUnit)
+		skuPrice := ParseRefundAmount(s.Price, cfg.RefundAmountUnit)
 		skuSum = skuSum.Add(amt)
 		items = append(items, NormalizedRefundItem{
-			Channel:      ChannelXHS,
-			ExtRefundID:  detail.ReturnsID,
-			ExtOrderID:   detail.OrderID,
-			ExtItemID:    s.ItemID,
-			ExtSkuCode:   s.SkuCode,
-			ProductName:  s.ItemName,
-			IP:           DefaultDimUnknown,
-			Category:     DefaultDimUnknown,
-			AppliedQty:   s.AppliedCount,
-			RefundedQty:  s.RefundedCount,
-			RefundAmount: amt,
+			Channel:          ChannelXHS,
+			ExtRefundID:      detail.ReturnsID,
+			ExtOrderID:       detail.OrderID,
+			ExtItemID:        s.ItemID,
+			ExtSkuCode:       s.SkuCode,
+			Barcode:          s.Barcode,
+			ProductName:      s.ItemName,
+			ImageURL:         s.Image,
+			IP:               DefaultDimUnknown,
+			Category:         DefaultDimUnknown,
+			UnitPrice:        skuPrice,
+			BoughtQty:        s.BoughtCount,
+			AppliedQty:       s.AppliedCount,
+			RefundedQty:      s.RefundedCount,
+			RefundAmount:     amt,
+			ExchangeItemID:   s.ExchangeItemID,
+			ExchangeItemName: s.ExchangeItemName,
+			ExchangeSkuCode:  s.ExchangeSkuCode,
+			ExchangeBarcode:  s.ExchangeBarcode,
 		})
 	}
 
@@ -416,28 +625,50 @@ func NormalizeXHSRefund(sellerID string, detail *xhs.AfterSaleDetailResp, raw js
 		goodsRefund = skuSum
 	}
 
+	var proofPhotosJSON json.RawMessage
+	if len(detail.ProofPhotos) > 0 {
+		if b, err := json.Marshal(detail.ProofPhotos); err == nil {
+			proofPhotosJSON = b
+		}
+	}
+
 	return &RawRefundDetail{
 		Refund: NormalizedRefund{
-			Channel:             ChannelXHS,
-			SellerID:            sellerID,
-			ExtRefundID:         detail.ReturnsID,
-			ExtOrderID:          detail.OrderID,
-			ReturnType:          int(detail.ReturnType),
-			AfterSaleStatus:     detail.Status,
-			RefundStatus:        detail.RefundStatus,
-			IsRefunded:          isRefunded,
-			ApplyTime:           applyTime,
-			RefundFinishTime:    refundFinishTime,
-			ExtUpdatedAt:        extUpdated,
-			RefundGoodsAmount:   goodsRefund,
-			RefundFreightAmount: decimal.Zero,
-			Stage:               StageBefore,
-			DelayBand:           -1,
-			ExtReasonID:         string(detail.ReasonID),
-			ExtReasonText:       detail.Reason,
-			StdReason:           stdReason,
-			RawJSON:             raw,
-			Items:               items,
+			Channel:                  ChannelXHS,
+			SellerID:                 sellerID,
+			ExtRefundID:              detail.ReturnsID,
+			ExtOrderID:               detail.OrderID,
+			ExchangePackageID:        detail.ExchangePackageID,
+			ReturnType:               int(detail.ReturnType),
+			AfterSaleStatus:          detail.Status,
+			RefundStatus:             detail.RefundStatus,
+			IsRefunded:               isRefunded,
+			ApplyTime:                applyTime,
+			RefundFinishTime:         refundFinishTime,
+			FillExpressTime:          fillExpressTime,
+			ExpressSignTime:          expressSignTime,
+			AutoReceiveDeadline:      autoReceiveDeadline,
+			ExtUpdatedAt:             extUpdated,
+			RefundGoodsAmount:        goodsRefund,
+			RefundFreightAmount:      decimal.Zero,
+			ReturnExpressRefundable:  detail.ReturnExpressRefundable,
+			ReturnExpressRefunded:    expressRefunded,
+			ReceiveAbnormalType:      int(detail.ReceiveAbnormalType),
+			ShipNeeded:               bool(detail.ShipNeeded),
+			ReturnExpressNo:          strings.TrimSpace(detail.ReturnExpressNo),
+			ReturnExpressCompany:     strings.TrimSpace(detail.ReturnExpressCompany),
+			ReturnExpressCompanyCode: strings.TrimSpace(detail.ReturnExpressCompanyCode),
+			OpenAddressID:            strings.TrimSpace(detail.OpenAddressID),
+			Desc:                     strings.TrimSpace(detail.Desc),
+			Note:                     strings.TrimSpace(detail.Note),
+			ProofPhotos:              proofPhotosJSON,
+			Stage:                    StageBefore,
+			DelayBand:                -1,
+			ExtReasonID:              string(detail.ReasonID),
+			ExtReasonText:            detail.Reason,
+			StdReason:                stdReason,
+			RawJSON:                  raw,
+			Items:                    items,
 		},
 		ReturnExpressRefunded:  expressRefunded,
 		ExpectedRefundAmount:   expectedAmt,
@@ -445,11 +676,12 @@ func NormalizeXHSRefund(sellerID string, detail *xhs.AfterSaleDetailResp, raw js
 	}
 }
 
-// EnrichOrderWithMappings applies SKU dimension mappings (IP, category, optional module override, unit cost).
+// EnrichOrderWithMappings applies SKU dimension mappings (IP, category, optional module override, presale flag, unit cost).
 func EnrichOrderWithMappings(order *NormalizedOrder, dims map[SkuLookupKey]SkuDim) {
 	if order == nil || len(dims) == 0 {
 		return
 	}
+	hasModuleOverride := false
 	for i := range order.Items {
 		item := &order.Items[i]
 		if dim, ok := lookupSkuDim(dims, item.ExtItemID, item.ExtSkuCode); ok {
@@ -463,8 +695,52 @@ func EnrichOrderWithMappings(order *NormalizedOrder, dims map[SkuLookupKey]SkuDi
 				cp := *dim.UnitCost
 				item.UnitCostSnapshot = &cp
 			}
+			if dim.IsPresale != nil {
+				item.IsPresale = *dim.IsPresale
+			}
 			if dim.ModuleOverride != "" {
 				order.Module = dim.ModuleOverride
+				hasModuleOverride = true
+			}
+		}
+	}
+	// Re-evaluate mixed-order state and reconcile module label after applying SKU-level presale overrides.
+	hasPresale, hasSpot := false, false
+	for _, it := range order.Items {
+		if it.IsPresale {
+			hasPresale = true
+		} else {
+			hasSpot = true
+		}
+	}
+	order.IsMixedOrder = hasPresale && hasSpot
+	if !hasModuleOverride && len(order.Items) > 0 {
+		switch {
+		case order.IsMixedOrder:
+			if order.Channel == ChannelXHS {
+				order.Module = ModuleXHSMixed
+			} else if order.Channel == ChannelPrivateSite && !IsDrawModule(order.Module) {
+				order.Module = PrivateModMixed
+			}
+		case hasPresale && !hasSpot:
+			if order.Channel == ChannelXHS {
+				if order.Module == ModuleXHSSpot || order.Module == ModuleXHSMixed {
+					order.Module = ModuleXHSPresale
+				}
+			} else if order.Channel == ChannelPrivateSite && !IsDrawModule(order.Module) {
+				if order.Module == DefaultPrivateMod || order.Module == PrivateModSpot || order.Module == PrivateModMixed {
+					order.Module = PrivateModPresale
+				}
+			}
+		case hasSpot && !hasPresale:
+			if order.Channel == ChannelXHS {
+				if order.Module == ModuleXHSPresale || order.Module == ModuleXHSMixed {
+					order.Module = ModuleXHSSpot
+				}
+			} else if order.Channel == ChannelPrivateSite && !IsDrawModule(order.Module) {
+				if order.Module == PrivateModPresale || order.Module == PrivateModMixed {
+					order.Module = PrivateModSpot
+				}
 			}
 		}
 	}

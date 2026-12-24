@@ -12,6 +12,7 @@ The templated schema is fully managed by GORM AutoMigrate (`go run main.go -migr
 | 2 | `rates` | MODIFY | `rate`: `double` → `decimal(12,6)` |
 | 3 | `permissions`, `roles`, `sys_users`, `system_configs`, `ip_bans` | UPDATE | English-ification data migration (2026-08-27) |
 | 4 | `dws_revenue_daily`, `fact_orders` | ADD / INDEX | `dws_revenue_daily.repurchase_orders`, `fact_orders.idx_buyer_draw` (M5 draw repurchase) |
+| 5 | `dws_revenue_daily` | ADD / REBUILD UK / INDEX | V9.6 grain columns (`is_presale`, `is_mixed`, `draw_kind`, `profit_date`, `confirmed_orders`, `pre_paid_orders`, `pre_confirmed_orders`), drop & recreate `uk_dws_daily`, add `idx_profit_date` |
 
 ---
 
@@ -61,6 +62,22 @@ ALTER TABLE dws_revenue_daily
     COMMENT 'Count of draw-module repurchase paid orders attributed to biz_date' AFTER paid_orders;
 CREATE INDEX idx_buyer_draw ON fact_orders (channel, buyer_key, is_paid);
 ```
+
+---
+
+## 5. V9.6 + XHS Enrichment (Phase A/B/C) — `dws_revenue_daily` unique index rebuild
+
+- **Go change**:
+  - `FactOrder`, `FactOrderItem`, `FactRefund`, `FactRefundItem`, and `SkuDimMapping` add Phase A/B/C enrichment columns (all nullable or with defaults, handled by AutoMigrate).
+  - Two new tables `fact_settlement_monthly` and `fact_order_cps` are created by AutoMigrate (total 24 models).
+  - `DwsRevenueDaily` adds V9.6 grain & presale/draw columns (`is_presale`, `is_mixed`, `draw_kind`, `profit_date`, `confirmed_orders`, `pre_paid_orders`, `pre_confirmed_orders`), expands `uk_dws_daily` from 7 to 11 columns (~1,450 bytes in `utf8mb4`), and adds `idx_profit_date (channel, profit_date, stage)`.
+- **Why manual SQL is required on existing DBs**: GORM AutoMigrate does **not** drop and recreate an existing composite unique index when its name (`uk_dws_daily`) stays unchanged.
+- **Data risk**: low. Section 5 of `docs/migrations.sql` backfills `profit_date = biz_date` on legacy non-presale rows and rebuilds `uk_dws_daily` idempotently. After applying, replay raw facts and rebuild DWS:
+  ```bash
+  cd backend
+  go run main.go -sync -sync-target replay -sync-channel all
+  go run main.go -sync -sync-target dws -sync-channel all -sync-from <YYYY-MM-DD> -sync-to <YYYY-MM-DD>
+  ```
 
 ---
 

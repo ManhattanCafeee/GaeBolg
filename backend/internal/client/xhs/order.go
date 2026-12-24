@@ -127,45 +127,101 @@ type OrderItemDetail struct {
 	TotalMerchantDiscount int64            `json:"totalMerchantDiscount"` // cents
 	TotalRedDiscount      int64            `json:"totalRedDiscount"`      // cents
 	TotalTaxAmount        int64            `json:"totalTaxAmount"`        // cents
-	ItemTag               int              `json:"itemTag"`               // 1=gift, 0=normal
+	ItemTag               FlexInt          `json:"itemTag"`               // 1=gift, 0=normal
+	IsChannel             FlexBool         `json:"isChannel"`
+	Channel               FlexString       `json:"channel"`
+	TotalNetWeight        int64            `json:"totalNetWeight"`
 }
 
 // OrderSkuGroup models an element of skuList in the live order.getOrderDetail payload.
 type OrderSkuGroup struct {
-	SkuID           string           `json:"skuId"`
-	ItemID          string           `json:"itemId"`
-	ItemName        string           `json:"itemName"`
-	SkuName         string           `json:"skuName"`
-	Quantity        int              `json:"skuQuantity"`
-	TotalPaidAmount int64            `json:"totalPaidAmount"`
-	SkuDetailList   []OrderSkuDetail `json:"skuDetailList"`
+	SkuID                 string           `json:"skuId"`
+	ItemID                string           `json:"itemId"`
+	ItemName              string           `json:"itemName"`
+	SkuName               string           `json:"skuName"`
+	SkuSpec               string           `json:"skuSpec"`
+	SkuImage              string           `json:"skuImage"`
+	ErpCode               string           `json:"erpcode"`
+	Barcode               string           `json:"barcode"`
+	SkuTag                FlexInt          `json:"skuTag"` // 1=gift, 0=normal
+	DeliveryMode          FlexString       `json:"deliveryMode"`
+	IsChannel             FlexBool         `json:"isChannel"`
+	Quantity              int              `json:"skuQuantity"`
+	TotalPaidAmount       int64            `json:"totalPaidAmount"`
+	TotalMerchantDiscount int64            `json:"totalMerchantDiscount"`
+	TotalRedDiscount      int64            `json:"totalRedDiscount"`
+	TotalTaxAmount        int64            `json:"totalTaxAmount"`
+	TotalDepositAmount    int64            `json:"totalDepositAmount"`
+	RawPrice              int64            `json:"rawPrice"`
+	SkuDetailList         []OrderSkuDetail `json:"skuDetailList"`
+}
+
+// SimpleDeliveryPackage models a split-package entry in simpleDeliveryPackageList.
+type SimpleDeliveryPackage struct {
+	PackageID          string   `json:"packageId"`
+	ExpressTrackingNo  string   `json:"expressTrackingNo"`
+	ExpressCompanyCode string   `json:"expressCompanyCode"`
+	ExpressCompanyName string   `json:"expressCompanyName"`
+	DeliveryTime       int64    `json:"deliveryTime"` // ms
+	SkuIDs             []string `json:"skuIds"`
 }
 
 // GetOrderDetailResp maps the response data of order.getOrderDetail.
-// Timestamps are in milliseconds; totalPayAmount & totalShippingFree are in cents.
+// Timestamps are in milliseconds; monetary fields are in cents.
 // The live API returns orderId/orderStatus/orderAfterSalesStatus/skuList while the schema documents packageId/packageStatus/packageAfterSalesStatus/itemList; both are accepted.
 type GetOrderDetailResp struct {
-	PackageID               string            `json:"packageId"`
-	OrderID                 string            `json:"orderId"`
-	OriginalPackageID       string            `json:"originalPackageId"`
-	OrderType               int               `json:"orderType"`
-	PackageType             int               `json:"packageType"`
-	PackageStatus           int               `json:"packageStatus"`
-	OrderStatus             int               `json:"orderStatus"`
-	PackageAfterSalesStatus int               `json:"packageAfterSalesStatus"`
-	OrderAfterSalesStatus   int               `json:"orderAfterSalesStatus"`
-	CancelStatus            int               `json:"cancelStatus"`
-	CreatedTime             int64             `json:"createdTime"`       // ms
-	PaidTime                int64             `json:"paidTime"`          // ms
-	UpdateTime              int64             `json:"updateTime"`        // ms
-	DeliveryTime            int64             `json:"deliveryTime"`      // ms
-	CancelTime              int64             `json:"cancelTime"`        // ms
-	FinishTime              int64             `json:"finishTime"`        // ms
-	TotalPayAmount          int64             `json:"totalPayAmount"`    // cents (includes shipping)
-	TotalShippingFree       int64             `json:"totalShippingFree"` // cents
-	Unpack                  bool              `json:"unpack"`
-	ItemList                []OrderItemDetail `json:"itemList"`
-	SkuList                 []OrderSkuGroup   `json:"skuList"`
+	PackageID                   string                  `json:"packageId"`
+	OrderID                     string                  `json:"orderId"`
+	OriginalPackageID           string                  `json:"originalPackageId"`
+	OriginalOrderID             string                  `json:"originalOrderId"`
+	OrderType                   int                     `json:"orderType"`
+	PackageType                 int                     `json:"packageType"`
+	PackageStatus               int                     `json:"packageStatus"`
+	OrderStatus                 int                     `json:"orderStatus"`
+	PackageAfterSalesStatus     int                     `json:"packageAfterSalesStatus"`
+	OrderAfterSalesStatus       int                     `json:"orderAfterSalesStatus"`
+	CancelStatus                int                     `json:"cancelStatus"`
+	CreatedTime                 int64                   `json:"createdTime"`              // ms
+	PaidTime                    int64                   `json:"paidTime"`                 // ms
+	UpdateTime                  int64                   `json:"updateTime"`               // ms
+	DeliveryTime                int64                   `json:"deliveryTime"`             // ms
+	CancelTime                  int64                   `json:"cancelTime"`               // ms
+	FinishTime                  int64                   `json:"finishTime"`               // ms
+	PromiseLastDeliveryTime     int64                   `json:"promiseLastDeliveryTime"`  // ms
+	PresaleDeliveryStartTime    int64                   `json:"presaleDeliveryStartTime"` // ms
+	PresaleDeliveryEndTime      int64                   `json:"presaleDeliveryEndTime"`   // ms
+	TotalPayAmount              int64                   `json:"totalPayAmount"`           // cents (includes shipping)
+	TotalShippingFree           int64                   `json:"totalShippingFree"`        // cents
+	TotalDepositAmount          int64                   `json:"totalDepositAmount"`       // cents
+	TotalMerchantDiscount       int64                   `json:"totalMerchantDiscount"`    // cents
+	TotalRedDiscount            int64                   `json:"totalRedDiscount"`         // cents
+	MerchantActualReceiveAmount int64                   `json:"merchantActualReceiveAmount"`
+	TotalChangePriceAmount      int64                   `json:"totalChangePriceAmount"`
+	PaymentType                 FlexInt                 `json:"paymentType"`
+	PlanInfoID                  FlexString              `json:"planInfoId"`
+	PlanInfoName                string                  `json:"planInfoName"`
+	Logistics                   string                  `json:"logistics"`
+	ExpressTrackingNo           string                  `json:"expressTrackingNo"`
+	ExpressCompanyCode          string                  `json:"expressCompanyCode"`
+	SimpleDeliveryPackageList   []SimpleDeliveryPackage `json:"simpleDeliveryPackageList"`
+	ReceiverCountryID           FlexString              `json:"receiverCountryId"`
+	ReceiverCountryName         string                  `json:"receiverCountryName"`
+	ReceiverProvinceID          FlexString              `json:"receiverProvinceId"`
+	ReceiverProvinceName        string                  `json:"receiverProvinceName"`
+	ReceiverCityID              FlexString              `json:"receiverCityId"`
+	ReceiverCityName            string                  `json:"receiverCityName"`
+	ReceiverDistrictID          FlexString              `json:"receiverDistrictId"`
+	ReceiverDistrictName        string                  `json:"receiverDistrictName"`
+	CustomerRemark              string                  `json:"customerRemark"`
+	SellerRemark                string                  `json:"sellerRemark"`
+	SellerRemarkFlag            FlexInt                 `json:"sellerRemarkFlag"`
+	TotalNetWeightAmount        int64                   `json:"totalNetWeightAmount"`
+	OpenAddressID               string                  `json:"openAddressId"`
+	Unpack                      bool                    `json:"unpack"`
+	BoundExtendInfo             json.RawMessage         `json:"boundExtendInfo"`
+	TransferExtendInfo          json.RawMessage         `json:"transferExtendInfo"`
+	ItemList                    []OrderItemDetail       `json:"itemList"`
+	SkuList                     []OrderSkuGroup         `json:"skuList"`
 }
 
 // ValidateTimeWindow checks Xiaohongshu's strict window caps before issuing an HTTP request.

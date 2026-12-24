@@ -21,11 +21,23 @@ const (
 
 	DefaultDimUnknown = "未分类"
 
-	// Mini-program draw business modules eligible for drawRepurchaseRate.
-	DrawModuleIchiban  = "一番赏"
-	DrawModuleBlindbox = "盲盒机"
-	DrawModuleChigu    = "吃谷机"
-	DefaultPrivateMod  = "小程序商城"
+	// Mini-program draw business modules eligible for drawRepurchaseRate and draw analytics.
+	DrawModuleIchiban      = "一番赏"
+	DrawModuleBlindbox     = "盲盒机"
+	DrawModuleChigu        = "吃谷机"
+	DrawModuleMiniIchiban  = "小程序一番赏"
+	DrawModuleMiniBlindbox = "小程序盲盒机"
+	DrawModuleMiniChigu    = "小程序吃谷机"
+	DrawModuleMiniOfficial = "小程序官方抽赏"
+	DrawModuleMiniSelfMade = "小程序自制抽赏"
+	DefaultPrivateMod      = "小程序商城"
+	PrivateModSpot         = "小程序现货"
+	PrivateModPresale      = "小程序预售"
+	PrivateModMixed        = "小程序预售/现货"
+
+	// Canonical draw settlement kinds (V9.6).
+	DrawKindOfficial = "official"
+	DrawKindSelfMade = "self_made"
 
 	// Standard 7 refund reason categories matching the revenue dashboard prototype.
 	StdReasonDontWant     = "不想要了"
@@ -41,6 +53,9 @@ const (
 	BizOrderBackfill     = "order_backfill"
 	BizAfterSaleInc      = "after_sale_inc"
 	BizAfterSaleBackfill = "after_sale_backfill"
+	BizProductCatalog    = "product_catalog"
+	BizSettlementMonthly = "settlement_monthly"
+	BizOrderCPS          = "order_cps"
 
 	StatusOK      = "ok"
 	StatusRunning = "running"
@@ -61,11 +76,12 @@ type SkuLookupKey struct {
 	ExtSkuCode string
 }
 
-// SkuDim holds mapped business dimensions and optional cost for a SKU.
+// SkuDim holds mapped business dimensions and optional cost/presale overrides for a SKU.
 type SkuDim struct {
 	IP             string
 	Category       string
 	ModuleOverride string
+	IsPresale      *bool
 	UnitCost       *decimal.Decimal
 }
 
@@ -78,13 +94,14 @@ type RefundReasonDim struct {
 // OrderTimes holds key timestamps and draw metadata of an existing order needed for after-sale normalization,
 // DWS bucket-shift tracking, and draw repurchase recomputation.
 type OrderTimes struct {
-	OrderTime   time.Time
-	PayTime     *time.Time
-	ConfirmTime *time.Time
-	ShippingFee decimal.Decimal
-	Module      string
-	BuyerKey    string
-	IsPaid      bool
+	OrderTime        time.Time
+	PayTime          *time.Time
+	ConfirmTime      *time.Time
+	BatchCompletedAt *time.Time
+	ShippingFee      decimal.Decimal
+	Module           string
+	BuyerKey         string
+	IsPaid           bool
 }
 
 // RefundTimes holds key timestamps of an existing refund needed when tracking DWS date shifts.
@@ -107,31 +124,57 @@ type CheckpointRecord struct {
 
 // NormalizedOrder is the channel-agnostic DWD order representation.
 type NormalizedOrder struct {
-	Channel            string
-	SellerID           string
-	ExtOrderID         string
-	OriginalOrderID    string
-	PackageType        int
-	Module             string
-	OrderStatus        int
-	AfterSaleStatus    int
-	OrderTime          time.Time
-	PayTime            *time.Time
-	DeliveryTime       *time.Time
-	ConfirmTime        *time.Time
-	CancelTime         *time.Time
-	ExtUpdatedAt       time.Time
-	GoodsAmount        decimal.Decimal
-	ShippingFee        decimal.Decimal
-	TotalPayAmount     decimal.Decimal
-	IsPaid             bool
-	IsConfirmed        bool
-	Stage              string
-	BuyerKey           string
-	IsRepurchase       bool
-	RepurchaseExplicit bool // true when upstream explicitly supplied is_repurchase
-	RawJSON            json.RawMessage
-	Items              []NormalizedOrderItem
+	Channel                  string
+	SellerID                 string
+	ExtOrderID               string
+	OriginalOrderID          string
+	PackageType              int
+	Module                   string
+	OrderStatus              int
+	AfterSaleStatus          int
+	OrderTime                time.Time
+	PayTime                  *time.Time
+	DeliveryTime             *time.Time
+	ConfirmTime              *time.Time
+	CancelTime               *time.Time
+	PromiseLastDeliveryTime  *time.Time
+	PresaleDeliveryStartTime *time.Time
+	PresaleDeliveryEndTime   *time.Time
+	ExtUpdatedAt             time.Time
+	GoodsAmount              decimal.Decimal
+	ShippingFee              decimal.Decimal
+	TotalPayAmount           decimal.Decimal
+	DepositAmount            decimal.Decimal
+	MerchantDiscount         decimal.Decimal
+	PlatformDiscount         decimal.Decimal
+	MerchantActualReceive    decimal.Decimal
+	ChangePriceAmount        decimal.Decimal
+	PaymentType              int
+	ExpressCompanyCode       string
+	ExpressTrackingNo        string
+	LogisticsMode            string
+	PlanInfoName             string
+	IsUnpack                 bool
+	ReceiverCountry          string
+	ReceiverProvince         string
+	ReceiverCity             string
+	ReceiverDistrict         string
+	CustomerRemark           string
+	SellerRemark             string
+	SellerRemarkFlag         int
+	OpenAddressID            string
+	IsPaid                   bool
+	IsConfirmed              bool
+	IsMixedOrder             bool
+	Stage                    string
+	BuyerKey                 string
+	IsRepurchase             bool
+	RepurchaseExplicit       bool // true when upstream explicitly supplied is_repurchase
+	DrawKind                 string
+	DrawBatchID              string
+	BatchCompletedAt         *time.Time
+	RawJSON                  json.RawMessage
+	Items                    []NormalizedOrderItem
 }
 
 // NormalizedOrderItem is the channel-agnostic DWD order line representation.
@@ -141,52 +184,86 @@ type NormalizedOrderItem struct {
 	ExtItemID        string
 	ExtSkuCode       string
 	ErpCode          string
+	Barcode          string
 	ProductName      string
+	SkuSpec          string
+	ImageURL         string
 	IP               string
 	Category         string
 	Quantity         int
+	RawPrice         decimal.Decimal
 	UnitPrice        decimal.Decimal
 	PaidAmount       decimal.Decimal
+	MerchantDiscount decimal.Decimal
+	PlatformDiscount decimal.Decimal
+	TaxAmount        decimal.Decimal
+	DepositAmount    decimal.Decimal
+	IsGift           bool
+	IsPresale        bool
+	DeliveryMode     string
 	UnitCostSnapshot *decimal.Decimal
 }
 
 // NormalizedRefund is the channel-agnostic DWD after-sale refund representation.
 type NormalizedRefund struct {
-	Channel             string
-	SellerID            string
-	ExtRefundID         string
-	ExtOrderID          string
-	ReturnType          int
-	AfterSaleStatus     int
-	RefundStatus        int
-	IsRefunded          bool
-	ApplyTime           *time.Time
-	RefundFinishTime    *time.Time
-	ExtUpdatedAt        time.Time
-	RefundGoodsAmount   decimal.Decimal
-	RefundFreightAmount decimal.Decimal
-	Stage               string
-	DelayBand           int8
-	ExtReasonID         string
-	ExtReasonText       string
-	StdReason           string
-	RawJSON             json.RawMessage
-	Items               []NormalizedRefundItem
+	Channel                  string
+	SellerID                 string
+	ExtRefundID              string
+	ExtOrderID               string
+	ExchangePackageID        string
+	ReturnType               int
+	AfterSaleStatus          int
+	RefundStatus             int
+	IsRefunded               bool
+	ApplyTime                *time.Time
+	RefundFinishTime         *time.Time
+	FillExpressTime          *time.Time
+	ExpressSignTime          *time.Time
+	AutoReceiveDeadline      *time.Time
+	ExtUpdatedAt             time.Time
+	RefundGoodsAmount        decimal.Decimal
+	RefundFreightAmount      decimal.Decimal
+	ReturnExpressRefundable  bool
+	ReturnExpressRefunded    bool
+	ReceiveAbnormalType      int
+	ShipNeeded               bool
+	ReturnExpressNo          string
+	ReturnExpressCompany     string
+	ReturnExpressCompanyCode string
+	OpenAddressID            string
+	Desc                     string
+	Note                     string
+	ProofPhotos              json.RawMessage
+	Stage                    string
+	DelayBand                int8
+	ExtReasonID              string
+	ExtReasonText            string
+	StdReason                string
+	RawJSON                  json.RawMessage
+	Items                    []NormalizedRefundItem
 }
 
 // NormalizedRefundItem is the channel-agnostic DWD refund line representation.
 type NormalizedRefundItem struct {
-	Channel      string
-	ExtRefundID  string
-	ExtOrderID   string
-	ExtItemID    string
-	ExtSkuCode   string
-	ProductName  string
-	IP           string
-	Category     string
-	AppliedQty   int
-	RefundedQty  int
-	RefundAmount decimal.Decimal
+	Channel          string
+	ExtRefundID      string
+	ExtOrderID       string
+	ExtItemID        string
+	ExtSkuCode       string
+	Barcode          string
+	ProductName      string
+	ImageURL         string
+	IP               string
+	Category         string
+	UnitPrice        decimal.Decimal
+	BoughtQty        int
+	AppliedQty       int
+	RefundedQty      int
+	RefundAmount     decimal.Decimal
+	ExchangeItemID   string
+	ExchangeItemName string
+	ExchangeSkuCode  string
+	ExchangeBarcode  string
 }
 
 // RawOrderDetail is returned by ChannelConnector before enrichment with DB dimension mappings.
@@ -230,15 +307,54 @@ type Repository interface {
 }
 
 // DrawModuleList returns the canonical list of draw-game modules eligible for drawRepurchaseRate.
-var DrawModuleList = []string{DrawModuleIchiban, DrawModuleBlindbox, DrawModuleChigu}
+var DrawModuleList = []string{
+	DrawModuleIchiban, DrawModuleBlindbox, DrawModuleChigu,
+	DrawModuleMiniIchiban, DrawModuleMiniBlindbox, DrawModuleMiniChigu,
+	DrawModuleMiniOfficial, DrawModuleMiniSelfMade,
+}
 
 // IsDrawModule reports whether module is one of the mini-program draw modules (exact match with SQL IN).
 func IsDrawModule(module string) bool {
 	switch module {
-	case DrawModuleIchiban, DrawModuleBlindbox, DrawModuleChigu:
+	case DrawModuleIchiban, DrawModuleBlindbox, DrawModuleChigu,
+		DrawModuleMiniIchiban, DrawModuleMiniBlindbox, DrawModuleMiniChigu,
+		DrawModuleMiniOfficial, DrawModuleMiniSelfMade:
 		return true
 	default:
 		return false
+	}
+}
+
+// InferDrawKindFromModule infers canonical draw kind ("official" or "self_made") from a draw module name.
+func InferDrawKindFromModule(module string) string {
+	if !IsDrawModule(module) {
+		return ""
+	}
+	if strings.Contains(module, "官方") {
+		return DrawKindOfficial
+	}
+	return DrawKindSelfMade
+}
+
+// IsPresaleModule reports whether module denotes a pure-presale or mixed presale/spot module.
+func IsPresaleModule(module string) bool {
+	return strings.Contains(module, "预售")
+}
+
+// IsMixedModule reports whether module denotes a mixed presale/spot module.
+func IsMixedModule(module string) bool {
+	return strings.Contains(module, "/") || strings.Contains(module, "混合")
+}
+
+// NormalizeDrawKind maps upstream draw kind variants into canonical "official" or "self_made" (or "").
+func NormalizeDrawKind(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "official", "官方赏":
+		return DrawKindOfficial
+	case "self_made", "self-made", "selfmade", "自制赏":
+		return DrawKindSelfMade
+	default:
+		return ""
 	}
 }
 

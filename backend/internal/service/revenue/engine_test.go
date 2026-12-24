@@ -13,18 +13,55 @@ import (
 
 // memRepo is a full in-memory implementation of Repository for offline unit tests.
 type memRepo struct {
-	dws         []DwsRow
-	paidCounts  func(q CountQuery) map[string]int
-	refCounts   func(q CountQuery) map[string]int
-	drawCounts  func(q CountQuery) map[string]DrawOrderCount
-	refundFacts []RefundAnalysisFactRow
-	targets     []MonthlyTargetRow
+	dws          []DwsRow
+	paidCounts   func(q CountQuery) map[string]int
+	refCounts    func(q CountQuery) map[string]int
+	drawCounts   func(q CountQuery) map[string]DrawOrderCount
+	presaleCount func(q CountQuery) PresaleOrderCount
+	refundFacts  []RefundAnalysisFactRow
+	targets      []MonthlyTargetRow
+	settlements  []MonthlySettlementRow
 }
 
 func (m *memRepo) ListDwsRows(_ context.Context, q DwsQuery) ([]DwsRow, error) {
 	var out []DwsRow
 	for _, r := range m.dws {
-		if r.BizDate < q.StartDate || r.BizDate > q.EndDate {
+		inBiz := r.BizDate >= q.StartDate && r.BizDate <= q.EndDate
+		pDate := effectiveProfitDate(r)
+		inProfit := !r.IsPresale && pDate != "" && pDate >= q.StartDate && pDate <= q.EndDate
+		if !inBiz && !inProfit {
+			continue
+		}
+		if q.Stage != "" && q.Stage != StageAll && r.Stage != q.Stage {
+			continue
+		}
+		if len(q.Channels) > 0 && !containsString(q.Channels, r.Channel) {
+			continue
+		}
+		if len(q.Modules) > 0 && !containsString(q.Modules, r.Module) {
+			continue
+		}
+		if len(q.IPs) > 0 && !containsString(q.IPs, r.IP) {
+			continue
+		}
+		if len(q.Categories) > 0 && !containsString(q.Categories, r.Category) {
+			continue
+		}
+		if q.CleanMode {
+			if r.IsPresale || (r.DrawKind == DrawKindOfficial && (pDate == "" || pDate > q.EndDate)) {
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (m *memRepo) ListOfficialDrawWaitingRows(_ context.Context, q DwsQuery) ([]DwsRow, error) {
+	var out []DwsRow
+	for _, r := range m.dws {
+		pDate := effectiveProfitDate(r)
+		if r.DrawKind != DrawKindOfficial || r.BizDate > q.EndDate || (pDate != "" && pDate <= q.EndDate) {
 			continue
 		}
 		if q.Stage != "" && q.Stage != StageAll && r.Stage != q.Stage {
@@ -54,9 +91,13 @@ func (m *memRepo) CountPaidOrders(ctx context.Context, q CountQuery) (map[string
 	rows, _ := m.ListDwsRows(ctx, DwsQuery{
 		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
 		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+		CleanMode: q.CleanMode,
 	})
 	out := make(map[string]int)
 	for _, r := range rows {
+		if r.BizDate < q.StartDate || r.BizDate > q.EndDate {
+			continue
+		}
 		out[groupKeyOf(r, q.GroupBy)] += r.PaidOrders
 	}
 	return out, nil
@@ -69,9 +110,13 @@ func (m *memRepo) CountRefundOrders(ctx context.Context, q CountQuery) (map[stri
 	rows, _ := m.ListDwsRows(ctx, DwsQuery{
 		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
 		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+		CleanMode: q.CleanMode,
 	})
 	out := make(map[string]int)
 	for _, r := range rows {
+		if r.BizDate < q.StartDate || r.BizDate > q.EndDate {
+			continue
+		}
 		out[groupKeyOf(r, q.GroupBy)] += r.RefundOrders
 	}
 	return out, nil
@@ -84,10 +129,11 @@ func (m *memRepo) CountDrawOrders(ctx context.Context, q CountQuery) (map[string
 	rows, _ := m.ListDwsRows(ctx, DwsQuery{
 		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
 		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+		CleanMode: q.CleanMode,
 	})
 	out := make(map[string]DrawOrderCount)
 	for _, r := range rows {
-		if !IsDrawModule(r.Module) {
+		if r.BizDate < q.StartDate || r.BizDate > q.EndDate || !IsDrawModule(r.Module) {
 			continue
 		}
 		k := groupKeyOf(r, q.GroupBy)
@@ -97,6 +143,25 @@ func (m *memRepo) CountDrawOrders(ctx context.Context, q CountQuery) (map[string
 		out[k] = c
 	}
 	return out, nil
+}
+
+func (m *memRepo) CountPresaleOrders(ctx context.Context, q CountQuery) (PresaleOrderCount, error) {
+	if m.presaleCount != nil {
+		return m.presaleCount(q), nil
+	}
+	rows, _ := m.ListDwsRows(ctx, DwsQuery{
+		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
+		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+	})
+	var res PresaleOrderCount
+	for _, r := range rows {
+		if r.BizDate < q.StartDate || r.BizDate > q.EndDate || !r.IsPresale {
+			continue
+		}
+		res.PaidOrders += r.PrePaidOrders
+		res.ConfirmedOrders += r.PreConfirmedOrders
+	}
+	return res, nil
 }
 
 func groupKeyOf(r DwsRow, groupBy string) string {
@@ -130,6 +195,23 @@ func (m *memRepo) ListRefundAnalysisRows(_ context.Context, q DwsQuery) ([]Refun
 func (m *memRepo) ListMonthlyTargets(_ context.Context, fromMonth, toMonth string, channels []string) ([]MonthlyTargetRow, error) {
 	var out []MonthlyTargetRow
 	for _, r := range m.targets {
+		if fromMonth != "" && r.Month < fromMonth {
+			continue
+		}
+		if toMonth != "" && r.Month > toMonth {
+			continue
+		}
+		if len(channels) > 0 && !containsString(channels, r.Channel) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (m *memRepo) ListMonthlySettlements(_ context.Context, fromMonth, toMonth string, channels []string) ([]MonthlySettlementRow, error) {
+	var out []MonthlySettlementRow
+	for _, r := range m.settlements {
 		if fromMonth != "" && r.Month < fromMonth {
 			continue
 		}
