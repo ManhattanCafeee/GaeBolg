@@ -314,10 +314,22 @@ func (s *Syncer) syncRefundByID(ctx context.Context, sellerID, extRefundID strin
 		} else {
 			if rawOrder, ferr := s.connector.FetchOrderDetail(ctx, sellerID, r.ExtOrderID); ferr == nil && rawOrder != nil {
 				if perr := s.persistOrder(ctx, &rawOrder.Order, dates); perr == nil {
+					itemRefs := make([]OrderItemRef, 0, len(rawOrder.Order.Items))
+					for _, oi := range rawOrder.Order.Items {
+						itemRefs = append(itemRefs, OrderItemRef{
+							ExtItemID:   oi.ExtItemID,
+							ExtSkuCode:  oi.ExtSkuCode,
+							Barcode:     oi.Barcode,
+							ProductName: oi.ProductName,
+							IP:          oi.IP,
+							Category:    oi.Category,
+						})
+					}
 					orderTimes = &OrderTimes{
 						PayTime:     rawOrder.Order.PayTime,
 						ConfirmTime: rawOrder.Order.ConfirmTime,
 						ShippingFee: rawOrder.Order.ShippingFee,
+						Items:       itemRefs,
 					}
 				}
 			} else if ferr != nil {
@@ -325,6 +337,8 @@ func (s *Syncer) syncRefundByID(ctx context.Context, sellerID, extRefundID strin
 			}
 		}
 	}
+
+	BackfillRefundItemsFromOrder(r, orderTimes)
 
 	keys := make([]SkuLookupKey, 0, len(r.Items)*2)
 	for _, it := range r.Items {

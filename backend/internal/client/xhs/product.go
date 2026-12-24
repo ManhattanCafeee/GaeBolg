@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	DefaultMethodProductDetailItemList = "product.getDetailItemList"
+	DefaultMethodProductDetailItemList = "product.getDetailSkuList"
 	MethodCommonGetCategories          = "common.getCategories"
 	MethodCommonGetBrand               = "common.getBrand"
 	MethodCommonGetAttributeLists      = "common.getAttributeLists"
@@ -46,6 +46,7 @@ type ProductSKUDetail struct {
 	SkuCode          string           `json:"skucode"`
 	SkuCodeAlt       string           `json:"skuCode"`
 	SCSkuCode        string           `json:"scSkuCode"`
+	SCSkuCodeLower   string           `json:"scSkucode"`
 	ErpCode          string           `json:"erpCode"`
 	ErpCodeLower     string           `json:"erpcode"`
 	Barcode          string           `json:"barcode"`
@@ -54,6 +55,7 @@ type ProductSKUDetail struct {
 	Stock            FlexInt          `json:"stock"`
 	Variants         []ProductVariant `json:"variants"`
 	SpecImageURL     string           `json:"specImageUrl"`
+	SpecImage        string           `json:"specImage"`
 	IsGift           FlexBool         `json:"isGift"`
 	Buyable          FlexBool         `json:"buyable"`
 	LogisticsName    string           `json:"logisticsName"`
@@ -63,12 +65,20 @@ type ProductSKUDetail struct {
 
 // EffectiveSkuCode resolves the canonical SKU code across XHS naming variants.
 func (s ProductSKUDetail) EffectiveSkuCode() string {
-	for _, v := range []string{s.SkuCode, s.SkuCodeAlt, s.SCSkuCode, s.SkuID, s.ID} {
+	for _, v := range []string{s.SCSkuCodeLower, s.SCSkuCode, s.SkuCode, s.SkuCodeAlt, s.SkuID, s.ID} {
 		if t := strings.TrimSpace(v); t != "" {
 			return t
 		}
 	}
 	return ""
+}
+
+// EffectiveSpecImage returns specImageUrl or specImage.
+func (s ProductSKUDetail) EffectiveSpecImage() string {
+	if t := strings.TrimSpace(s.SpecImageURL); t != "" {
+		return t
+	}
+	return strings.TrimSpace(s.SpecImage)
 }
 
 // EffectiveErpCode resolves ERP code across erpCode/erpcode casing variants.
@@ -144,14 +154,118 @@ func (p ProductItemDetail) EffectiveImageURL() string {
 	return ""
 }
 
-// ListDetailItemsResp models the paginated response of product.getDetailItemList.
+// ExtractAttribute returns the first non-empty attribute value whose name matches any candidate (case-insensitive).
+func (p ProductItemDetail) ExtractAttribute(names ...string) string {
+	for _, target := range names {
+		t := strings.ToLower(strings.TrimSpace(target))
+		for _, attr := range p.Attributes {
+			if strings.ToLower(strings.TrimSpace(attr.Name)) == t {
+				if val := strings.TrimSpace(attr.Value); val != "" {
+					return val
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// ListDetailItemsResp models the paginated response of product.getDetailSkuList (3.0) or legacy product.getDetailItemList.
 type ListDetailItemsResp struct {
-	CurrentPage int                 `json:"currentPage"`
-	PageNo      int                 `json:"pageNo"`
-	PageSize    int                 `json:"pageSize"`
-	Total       int                 `json:"total"`
-	Items       []ProductItemDetail `json:"data"`
-	ItemList    []ProductItemDetail `json:"itemList"`
+	CurrentPage   int                 `json:"currentPage"`
+	PageNo        int                 `json:"pageNo"`
+	PageSize      int                 `json:"pageSize"`
+	Total         int                 `json:"total"`
+	Items         []ProductItemDetail `json:"data"`
+	ItemList      []ProductItemDetail `json:"itemList"`
+	RawEntryCount int                 `json:"-"`
+}
+
+// UnmarshalJSON accepts both XHS Product 3.0 ({data: [{item, sku}], pageNO}) and legacy ({data/itemList: [item]}).
+func (r *ListDetailItemsResp) UnmarshalJSON(data []byte) error {
+	type rawResp struct {
+		CurrentPage int                 `json:"currentPage"`
+		PageNo      int                 `json:"pageNo"`
+		PageNO      int                 `json:"pageNO"`
+		PageSize    int                 `json:"pageSize"`
+		Total       int                 `json:"total"`
+		Data        []json.RawMessage   `json:"data"`
+		ItemList    []ProductItemDetail `json:"itemList"`
+	}
+	var raw rawResp
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	r.CurrentPage = raw.CurrentPage
+	r.PageNo = raw.PageNo
+	if r.PageNo == 0 {
+		r.PageNo = raw.PageNO
+	}
+	r.PageSize = raw.PageSize
+	r.Total = raw.Total
+	r.ItemList = raw.ItemList
+	r.Items = nil
+	r.RawEntryCount = len(raw.Data)
+	if r.RawEntryCount == 0 {
+		r.RawEntryCount = len(raw.ItemList)
+	}
+	if len(raw.Data) == 0 {
+		return nil
+	}
+
+	// Detect Product 3.0 pair entries ({item: {...}, sku: {...}}) vs flat item entries.
+	type skuPair struct {
+		Item *ProductItemDetail `json:"item"`
+		Sku  *ProductSKUDetail  `json:"sku"`
+	}
+	var grouped []ProductItemDetail
+	idxByItemID := make(map[string]int)
+	usedPairs := false
+	for _, elem := range raw.Data {
+		var pair skuPair
+		if err := json.Unmarshal(elem, &pair); err == nil && (pair.Item != nil || pair.Sku != nil) {
+			usedPairs = true
+			var item ProductItemDetail
+			if pair.Item != nil {
+				item = *pair.Item
+			}
+			itemID := item.EffectiveItemID()
+			if itemID == "" && pair.Sku != nil {
+				itemID = strings.TrimSpace(pair.Sku.ItemID)
+				item.ItemID = itemID
+			}
+			idx, exists := idxByItemID[itemID]
+			if !exists {
+				idx = len(grouped)
+				if itemID != "" {
+					idxByItemID[itemID] = idx
+				}
+				grouped = append(grouped, item)
+			}
+			if pair.Sku != nil {
+				grouped[idx].SkuList = append(grouped[idx].SkuList, *pair.Sku)
+			}
+			continue
+		}
+		var flat ProductItemDetail
+		if err := json.Unmarshal(elem, &flat); err == nil {
+			grouped = append(grouped, flat)
+		}
+	}
+	if usedPairs || len(grouped) > 0 {
+		r.Items = grouped
+	}
+	return nil
+}
+
+// RawCount returns the raw page entry count returned by upstream (before 3.0 item grouping).
+func (r *ListDetailItemsResp) RawCount() int {
+	if r == nil {
+		return 0
+	}
+	if r.RawEntryCount > 0 {
+		return r.RawEntryCount
+	}
+	return len(r.EffectiveItems())
 }
 
 // EffectiveItems returns Items or ItemList depending on upstream wrapper field.

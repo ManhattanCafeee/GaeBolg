@@ -34,6 +34,10 @@ func (r *GormRepository) UpsertCatalogSkuMapping(ctx context.Context, rec *inges
 			if cat == "" {
 				cat = ingest.DefaultDimUnknown
 			}
+			ip := strings.TrimSpace(rec.IP)
+			if ip == "" {
+				ip = ingest.DefaultDimUnknown
+			}
 			row := db.SkuDimMapping{
 				Channel:          rec.Channel,
 				ExtItemID:        rec.ExtItemID,
@@ -43,7 +47,7 @@ func (r *GormRepository) UpsertCatalogSkuMapping(ctx context.Context, rec *inges
 				ProductName:      rec.ProductName,
 				Spec:             rec.Spec,
 				ImageURL:         rec.ImageURL,
-				IP:               ingest.DefaultDimUnknown,
+				IP:               ip,
 				Category:         cat,
 				IsPresale:        rec.IsPresale,
 				IsGift:           rec.IsGift,
@@ -92,6 +96,9 @@ func (r *GormRepository) UpsertCatalogSkuMapping(ctx context.Context, rec *inges
 		}
 		if len(rec.UnionItemDetails) > 0 {
 			updates["union_item_details"] = db.JSONRaw(rec.UnionItemDetails)
+		}
+		if (strings.TrimSpace(existing.IP) == "" || existing.IP == ingest.DefaultDimUnknown) && strings.TrimSpace(rec.IP) != "" {
+			updates["ip"] = strings.TrimSpace(rec.IP)
 		}
 		if (strings.TrimSpace(existing.Category) == "" || existing.Category == ingest.DefaultDimUnknown) && rec.XhsCategoryName != "" {
 			updates["category"] = rec.XhsCategoryName

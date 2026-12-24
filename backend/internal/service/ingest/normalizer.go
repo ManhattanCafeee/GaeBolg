@@ -80,12 +80,13 @@ func NormalizeUnixTime(v int64, loc *time.Location) *time.Time {
 	return &t
 }
 
-// MapXHSModule maps Xiaohongshu packageType to a default business module name.
+// MapXHSModule maps Xiaohongshu packageType/orderType to a default business module name.
+// Live XHS full-presale / delayed-delivery presale orders carry orderType=4 alongside presaleDeliveryStartTime.
 func MapXHSModule(packageType int) string {
 	switch packageType {
 	case xhs.PackageTypeNormal:
 		return ModuleXHSSpot
-	case xhs.PackageTypeDepositPre, xhs.PackageTypeFullPresale:
+	case xhs.PackageTypeDepositPre, xhs.PackageTypeFullPresale, xhs.PackageTypeDelayDelivery:
 		return ModuleXHSPresale
 	default:
 		return ModuleXHSOther
@@ -244,6 +245,7 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 	}
 	orderLevelPresale := packageType == xhs.PackageTypeDepositPre ||
 		packageType == xhs.PackageTypeFullPresale ||
+		packageType == xhs.PackageTypeDelayDelivery ||
 		presaleDeliveryStartTime != nil ||
 		depositAmt.IsPositive()
 
@@ -503,7 +505,7 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 	isMixed := hasPresale && hasSpot
 	if isMixed {
 		module = ModuleXHSMixed
-	} else if hasPresale && !hasSpot && module == ModuleXHSSpot {
+	} else if hasPresale && !hasSpot && (module == ModuleXHSSpot || module == ModuleXHSOther) {
 		module = ModuleXHSPresale
 	}
 
@@ -593,14 +595,37 @@ func NormalizeXHSRefund(sellerID string, detail *xhs.AfterSaleDetailResp, raw js
 		amt := ParseRefundAmount(s.ReturnPrice, cfg.RefundAmountUnit)
 		skuPrice := ParseRefundAmount(s.Price, cfg.RefundAmountUnit)
 		skuSum = skuSum.Add(amt)
+		skuCode := strings.TrimSpace(s.SCSkuCode)
+		if skuCode == "" {
+			skuCode = strings.TrimSpace(s.SkuCode)
+		}
+		if skuCode == "" {
+			skuCode = strings.TrimSpace(s.SkuID)
+		}
+		prodName := strings.TrimSpace(s.ItemName)
+		if prodName == "" {
+			prodName = strings.TrimSpace(s.SkuName)
+		}
+		exchItemID := strings.TrimSpace(s.ExchangeItemID)
+		if exchItemID == "" {
+			exchItemID = strings.TrimSpace(s.ExchangeSkuID)
+		}
+		exchName := strings.TrimSpace(s.ExchangeItemName)
+		if exchName == "" {
+			exchName = strings.TrimSpace(s.ExchangeSkuName)
+		}
+		exchSkuCode := strings.TrimSpace(s.ExchangeSCSkuCode)
+		if exchSkuCode == "" {
+			exchSkuCode = strings.TrimSpace(s.ExchangeSkuCode)
+		}
 		items = append(items, NormalizedRefundItem{
 			Channel:          ChannelXHS,
 			ExtRefundID:      detail.ReturnsID,
 			ExtOrderID:       detail.OrderID,
-			ExtItemID:        s.ItemID,
-			ExtSkuCode:       s.SkuCode,
-			Barcode:          s.Barcode,
-			ProductName:      s.ItemName,
+			ExtItemID:        strings.TrimSpace(s.ItemID),
+			ExtSkuCode:       skuCode,
+			Barcode:          strings.TrimSpace(s.Barcode),
+			ProductName:      prodName,
 			ImageURL:         s.Image,
 			IP:               DefaultDimUnknown,
 			Category:         DefaultDimUnknown,
@@ -609,10 +634,10 @@ func NormalizeXHSRefund(sellerID string, detail *xhs.AfterSaleDetailResp, raw js
 			AppliedQty:       s.AppliedCount,
 			RefundedQty:      s.RefundedCount,
 			RefundAmount:     amt,
-			ExchangeItemID:   s.ExchangeItemID,
-			ExchangeItemName: s.ExchangeItemName,
-			ExchangeSkuCode:  s.ExchangeSkuCode,
-			ExchangeBarcode:  s.ExchangeBarcode,
+			ExchangeItemID:   exchItemID,
+			ExchangeItemName: exchName,
+			ExchangeSkuCode:  exchSkuCode,
+			ExchangeBarcode:  strings.TrimSpace(s.ExchangeBarcode),
 		})
 	}
 
@@ -724,7 +749,7 @@ func EnrichOrderWithMappings(order *NormalizedOrder, dims map[SkuLookupKey]SkuDi
 			}
 		case hasPresale && !hasSpot:
 			if order.Channel == ChannelXHS {
-				if order.Module == ModuleXHSSpot || order.Module == ModuleXHSMixed {
+				if order.Module == ModuleXHSSpot || order.Module == ModuleXHSMixed || order.Module == ModuleXHSOther {
 					order.Module = ModuleXHSPresale
 				}
 			} else if order.Channel == ChannelPrivateSite && !IsDrawModule(order.Module) {
@@ -746,12 +771,95 @@ func EnrichOrderWithMappings(order *NormalizedOrder, dims map[SkuLookupKey]SkuDi
 	}
 }
 
-// EnrichRefund applies order timestamps (stage, delay_band, freight stripping), SKU dims, and reason mapping.
+// BackfillRefundItemsFromOrder resolves missing ExtItemID / ExtSkuCode / ProductName / dimensions on refund lines
+// by matching parent order items via ExtSkuCode, Barcode, ExtItemID, or unambiguous single-item fallback.
+func BackfillRefundItemsFromOrder(r *NormalizedRefund, orderTimes *OrderTimes) {
+	if r == nil || orderTimes == nil || len(orderTimes.Items) == 0 || len(r.Items) == 0 {
+		return
+	}
+	bySku := make(map[string][]OrderItemRef, len(orderTimes.Items))
+	byBarcode := make(map[string][]OrderItemRef, len(orderTimes.Items))
+	byItemID := make(map[string][]OrderItemRef, len(orderTimes.Items))
+	distinctItemID := ""
+	singleDistinctItem := true
+	for _, oi := range orderTimes.Items {
+		if oi.ExtSkuCode != "" {
+			bySku[oi.ExtSkuCode] = append(bySku[oi.ExtSkuCode], oi)
+		}
+		if oi.Barcode != "" {
+			byBarcode[oi.Barcode] = append(byBarcode[oi.Barcode], oi)
+		}
+		if oi.ExtItemID == "" {
+			// Any parent line with an unknown item ID prevents unambiguous single-item attribution.
+			singleDistinctItem = false
+			continue
+		}
+		byItemID[oi.ExtItemID] = append(byItemID[oi.ExtItemID], oi)
+		if distinctItemID == "" {
+			distinctItemID = oi.ExtItemID
+		} else if distinctItemID != oi.ExtItemID {
+			singleDistinctItem = false
+		}
+	}
+
+	applyRef := func(it *NormalizedRefundItem, ref OrderItemRef) {
+		if it.ExtItemID == "" && ref.ExtItemID != "" {
+			it.ExtItemID = ref.ExtItemID
+		}
+		if it.ExtSkuCode == "" && ref.ExtSkuCode != "" {
+			it.ExtSkuCode = ref.ExtSkuCode
+		}
+		if it.ProductName == "" && ref.ProductName != "" {
+			it.ProductName = ref.ProductName
+		}
+		if (it.IP == "" || it.IP == DefaultDimUnknown) && ref.IP != "" && ref.IP != DefaultDimUnknown {
+			it.IP = ref.IP
+		}
+		if (it.Category == "" || it.Category == DefaultDimUnknown) && ref.Category != "" && ref.Category != DefaultDimUnknown {
+			it.Category = ref.Category
+		}
+	}
+
+	for i := range r.Items {
+		it := &r.Items[i]
+		hasResolvedIP := it.IP != "" && it.IP != DefaultDimUnknown
+		hasResolvedCat := it.Category != "" && it.Category != DefaultDimUnknown
+		if it.ExtItemID != "" && it.ExtSkuCode != "" && it.ProductName != "" && hasResolvedIP && hasResolvedCat {
+			continue
+		}
+		if it.ExtSkuCode != "" {
+			if matches := bySku[it.ExtSkuCode]; len(matches) == 1 {
+				applyRef(it, matches[0])
+				continue
+			}
+		}
+		if it.Barcode != "" {
+			if matches := byBarcode[it.Barcode]; len(matches) == 1 {
+				applyRef(it, matches[0])
+				continue
+			}
+		}
+		if it.ExtItemID != "" {
+			if matches := byItemID[it.ExtItemID]; len(matches) == 1 {
+				applyRef(it, matches[0])
+				continue
+			}
+		}
+		if len(orderTimes.Items) == 1 && (it.ExtItemID == "" || orderTimes.Items[0].ExtItemID == "" || it.ExtItemID == orderTimes.Items[0].ExtItemID) {
+			applyRef(it, orderTimes.Items[0])
+		} else if singleDistinctItem && distinctItemID != "" && it.ExtItemID == "" {
+			it.ExtItemID = distinctItemID
+		}
+	}
+}
+
+// EnrichRefund applies order timestamps (stage, delay_band, freight stripping), parent item backfill, SKU dims, and reason mapping.
 func EnrichRefund(raw *RawRefundDetail, orderTimes *OrderTimes, dims map[SkuLookupKey]SkuDim, reasonDim *RefundReasonDim) {
 	if raw == nil {
 		return
 	}
 	r := &raw.Refund
+	BackfillRefundItemsFromOrder(r, orderTimes)
 
 	// 1. Apply order-dependent stage, delay band, and freight stripping.
 	if orderTimes != nil {

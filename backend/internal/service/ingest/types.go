@@ -91,8 +91,19 @@ type RefundReasonDim struct {
 	IsControllable bool
 }
 
-// OrderTimes holds key timestamps and draw metadata of an existing order needed for after-sale normalization,
-// DWS bucket-shift tracking, and draw repurchase recomputation.
+// OrderItemRef carries lightweight parent order-line identifiers so after-sale normalization
+// can resolve missing item_id / product_name from the parent order (e.g., XHS afterSale returns skuId/scSkucode without itemId).
+type OrderItemRef struct {
+	ExtItemID   string
+	ExtSkuCode  string
+	Barcode     string
+	ProductName string
+	IP          string
+	Category    string
+}
+
+// OrderTimes holds key timestamps, line references, and draw metadata of an existing order needed for
+// after-sale normalization, DWS bucket-shift tracking, and draw repurchase recomputation.
 type OrderTimes struct {
 	OrderTime        time.Time
 	PayTime          *time.Time
@@ -102,6 +113,7 @@ type OrderTimes struct {
 	Module           string
 	BuyerKey         string
 	IsPaid           bool
+	Items            []OrderItemRef
 }
 
 // RefundTimes holds key timestamps of an existing refund needed when tracking DWS date shifts.
@@ -382,7 +394,7 @@ func FallbackClassifyRefundReason(reasonText string) (stdReason string, isContro
 		return StdReasonLogisticsDmg, true
 	case containsAny(t, "发错", "错发", "漏发", "少件", "少发", "货不对板", "不一致"):
 		return StdReasonWrongMissing, true
-	case containsAny(t, "发货慢", "未按约定时间发货", "延迟发货", "超时发货", "太慢", "催发货"):
+	case containsAny(t, "发货慢", "发货时间太长", "发货太长", "发货时间长", "未按约定时间发货", "延迟发货", "超时发货", "太慢", "催发货"):
 		return StdReasonSlowShipping, false
 	case containsAny(t, "协商", "客服", "补差价", "退差价"):
 		return StdReasonCSNegotiated, false

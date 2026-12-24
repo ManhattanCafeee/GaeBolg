@@ -149,10 +149,10 @@ after_sale_time_unit = "ms"                                               # "ms"
 refund_amount_unit = "yuan"                                               # "yuan" or "cent" for afterSale.getAfterSaleDetail refundFee
 revenue_time_basis = "paid_time"                                          # "paid_time" or "order_time"
 service_fee_rate = "0.06"                                                 # estimated XHS platform fee rate (6%, replaced by parsed monthly bills)
-product_sync_enabled = true                                               # daily product.getDetailItemList + category/brand sync into sku_dim_mappings
+product_sync_enabled = true                                               # daily product.getDetailSkuList (3.0) + category/brand sync into sku_dim_mappings
 settlement_sync_enabled = true                                            # monthly settlement bill download & parse into fact_settlement_monthly
 cps_sync_enabled = false                                                  # optional KOL CPS commission detail sync (per-order QPS cost; enable after verifying scope)
-product_list_method = "product.getDetailItemList"                         # optional XHS method override for product detail list
+product_list_method = "product.getDetailSkuList"                          # optional XHS method override for product detail list (Product 3.0)
 settlement_bill_method = "finance.getMonthSettleBillUrl"                  # optional XHS method override for monthly settlement bill URL
 cps_detail_method = "order.getCpsUserSettleDetail"                        # optional XHS method override for KOL CPS settlement detail
 

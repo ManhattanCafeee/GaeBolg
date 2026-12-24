@@ -181,9 +181,12 @@ func (r *ListAfterSaleResp) UnmarshalJSON(data []byte) error {
 }
 
 // AfterSaleSku models an element of skus in afterSale.getAfterSaleDetail.
+// Live payloads return skuId/skuName/scSkucode/exchangeSku* while schema docs list itemId/itemName/skucode/exchangeItem*; both are accepted.
 type AfterSaleSku struct {
 	ItemID            string      `json:"itemId"`
+	SkuID             string      `json:"skuId"`
 	ItemName          string      `json:"itemName"`
+	SkuName           string      `json:"skuName"`
 	Image             string      `json:"image"`
 	Price             json.Number `json:"price"`
 	BoughtCount       int         `json:"boughtCount"`
@@ -192,11 +195,16 @@ type AfterSaleSku struct {
 	RefundedCount     int         `json:"refundedCount"`
 	ReturnPrice       json.Number `json:"returnPrice"`
 	SkuCode           string      `json:"skucode"`
+	SCSkuCode         string      `json:"scSkucode"`
 	Barcode           string      `json:"barcode"`
 	ExchangeItemID    string      `json:"exchangeItemId"`
+	ExchangeSkuID     string      `json:"exchangeSkuId"`
 	ExchangeItemName  string      `json:"exchangeItemName"`
+	ExchangeSkuName   string      `json:"exchangeSkuName"`
 	ExchangeItemImage string      `json:"exchangeItemImage"`
+	ExchangeSkuImage  string      `json:"exchangeSkuImage"`
 	ExchangeSkuCode   string      `json:"exchangeSkucode"`
+	ExchangeSCSkuCode string      `json:"exchangeScskuCode"`
 	ExchangeBarcode   string      `json:"exchangeBarcode"`
 }
 

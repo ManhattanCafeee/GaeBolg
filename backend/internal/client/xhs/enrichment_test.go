@@ -257,3 +257,76 @@ func TestParseSettlementBillXLSXAndZip(t *testing.T) {
 		t.Fatalf("unexpected zip_xlsx parse result: %+v", zipParsed)
 	}
 }
+
+func TestProduct30DetailSkuListDecoding(t *testing.T) {
+	payload := `{
+		"pageNO": 1,
+		"pageSize": 2,
+		"total": 1615,
+		"data": [
+			{
+				"item": {
+					"id": "ITEM-30",
+					"name": "【现货】轻松熊挂件",
+					"categoryId": "CAT-1",
+					"deliveryMode": 0,
+					"attributes": [
+						{"propertyId": "p1", "name": "IP名", "value": "轻松熊"},
+						{"propertyId": "p2", "name": "玩具类型", "value": "毛绒玩具"}
+					],
+					"images": ["https://img.example.com/item.jpg"]
+				},
+				"sku": {
+					"id": "SKU-A",
+					"itemId": "ITEM-30",
+					"scSkucode": "XHS-AAA",
+					"barcode": "4974413799775",
+					"price": 10000,
+					"stock": 3,
+					"specImage": "https://img.example.com/skuA.jpg",
+					"variants": [{"id": "v1", "name": "颜色分类", "value": "樱花熊哥"}],
+					"buyable": true,
+					"isGift": false
+				}
+			},
+			{
+				"item": {
+					"id": "ITEM-30",
+					"name": "【现货】轻松熊挂件",
+					"categoryId": "CAT-1",
+					"deliveryMode": 0,
+					"attributes": [
+						{"propertyId": "p1", "name": "IP名", "value": "轻松熊"},
+						{"propertyId": "p2", "name": "玩具类型", "value": "毛绒玩具"}
+					]
+				},
+				"sku": {
+					"id": "SKU-B",
+					"itemId": "ITEM-30",
+					"scSkucode": "XHS-BBB",
+					"price": 12000,
+					"stock": 5,
+					"buyable": true
+				}
+			}
+		]
+	}`
+	var resp ListDetailItemsResp
+	if err := json.Unmarshal([]byte(payload), &resp); err != nil {
+		t.Fatalf("unmarshal product 3.0 response: %v", err)
+	}
+	if resp.PageNo != 1 || resp.Total != 1615 || resp.RawCount() != 2 {
+		t.Fatalf("unexpected pagination/raw count: page=%d total=%d raw=%d", resp.PageNo, resp.Total, resp.RawCount())
+	}
+	items := resp.EffectiveItems()
+	if len(items) != 1 || len(items[0].EffectiveSkus()) != 2 {
+		t.Fatalf("expected 1 grouped item with 2 SKUs, got %d items", len(items))
+	}
+	if items[0].ExtractAttribute("IP名") != "轻松熊" || items[0].ExtractAttribute("玩具类型") != "毛绒玩具" {
+		t.Fatalf("unexpected extracted attributes: ip=%q cat=%q", items[0].ExtractAttribute("IP名"), items[0].ExtractAttribute("玩具类型"))
+	}
+	sku0 := items[0].EffectiveSkus()[0]
+	if sku0.EffectiveSkuCode() != "XHS-AAA" || sku0.EffectiveSpecImage() != "https://img.example.com/skuA.jpg" || int(sku0.Stock) != 3 {
+		t.Fatalf("unexpected sku0 fields: %+v", sku0)
+	}
+}

@@ -183,3 +183,19 @@ func TestSyncGuardsAndErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestParseRawProbeSpec(t *testing.T) {
+	for _, bad := range []string{"", "   ", `|{"pageNo":1}`, "  |{}", "product.getDetailSkuList|{bad"} {
+		if _, _, err := parseRawProbeSpec(bad); err == nil {
+			t.Fatalf("expected error for raw probe spec %q, got nil", bad)
+		}
+	}
+	method, params, err := parseRawProbeSpec(`product.getDetailSkuList|{"pageNo":1}`)
+	if err != nil || method != "product.getDetailSkuList" || params["pageNo"] != float64(1) {
+		t.Fatalf("unexpected parse result: method=%q params=%v err=%v", method, params, err)
+	}
+	method2, params2, err := parseRawProbeSpec("common.getCategories")
+	if err != nil || method2 != "common.getCategories" || len(params2) != 0 {
+		t.Fatalf("unexpected bare method parse result: method=%q params=%v err=%v", method2, params2, err)
+	}
+}

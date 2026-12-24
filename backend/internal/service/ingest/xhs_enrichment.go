@@ -21,6 +21,7 @@ type CatalogSkuRecord struct {
 	ProductName      string
 	Spec             string
 	ImageURL         string
+	IP               string
 	BrandID          string
 	BrandName        string
 	XhsCategoryID    string
@@ -153,6 +154,10 @@ func SyncXHSProductCatalog(
 			}
 			catID := strings.TrimSpace(string(item.CategoryID))
 			catName := catMap[catID]
+			if catName == "" {
+				catName = item.ExtractAttribute("玩具类型", "玩偶种类", "商品类型", "品类")
+			}
+			ipName := item.ExtractAttribute("IP名", "IP", "IP名称", "卡通角色")
 			itemDeliv := strings.TrimSpace(string(item.DeliveryMode))
 			skus := item.EffectiveSkus()
 			if len(skus) == 0 {
@@ -167,6 +172,7 @@ func SyncXHSProductCatalog(
 					ExtSkuCode:       "",
 					ProductName:      strings.TrimSpace(item.Name),
 					ImageURL:         item.EffectiveImageURL(),
+					IP:               ipName,
 					BrandID:          strings.TrimSpace(string(item.BrandID)),
 					BrandName:        strings.TrimSpace(item.BrandName),
 					XhsCategoryID:    catID,
@@ -193,7 +199,7 @@ func SyncXHSProductCatalog(
 					v := true
 					isPre = &v
 				}
-				img := strings.TrimSpace(sku.SpecImageURL)
+				img := sku.EffectiveSpecImage()
 				if img == "" {
 					img = item.EffectiveImageURL()
 				}
@@ -218,6 +224,7 @@ func SyncXHSProductCatalog(
 					ProductName:      name,
 					Spec:             sku.SpecSummary(),
 					ImageURL:         img,
+					IP:               ipName,
 					BrandID:          strings.TrimSpace(string(item.BrandID)),
 					BrandName:        strings.TrimSpace(item.BrandName),
 					XhsCategoryID:    catID,
@@ -235,7 +242,15 @@ func SyncXHSProductCatalog(
 				rep.SkusEnriched++
 			}
 		}
-		if len(items) < pageSize || (resp.Total > 0 && pageNo*pageSize >= resp.Total) {
+		rawCount := resp.RawCount()
+		if rawCount == 0 {
+			break
+		}
+		if resp.Total > 0 {
+			if pageNo*pageSize >= resp.Total {
+				break
+			}
+		} else if rawCount < pageSize {
 			break
 		}
 	}

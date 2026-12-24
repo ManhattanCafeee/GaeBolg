@@ -39,7 +39,7 @@ type FactRefund struct {
 	Note                     string          `gorm:"column:refund_note;size:512;comment:Merchant after-sale note" json:"note,omitempty"`
 	ProofPhotos              JSONRaw         `gorm:"column:proof_photos;type:json;comment:JSON array of buyer proof photo URLs" json:"proof_photos,omitempty"`
 	Stage                    string          `gorm:"column:stage;size:16;not null;default:'before';index:idx_refund_time;comment:Receipt confirmation stage at refund time (before or after)" json:"stage"`
-	DelayBand                int8            `gorm:"column:delay_band;not null;default:-1;comment:Refund delay band (-1 unknown, 0 <=30m, 1 30m-1h, 2 1-24h, 3 >24h)" json:"delay_band"`
+	DelayBand                int8            `gorm:"column:delay_band;not null;comment:Refund delay band (-1 unknown, 0 <=30m, 1 30m-1h, 2 1-24h, 3 >24h)" json:"delay_band"`
 	ExtReasonID              string          `gorm:"column:ext_reason_id;size:64;comment:Upstream after-sale reason ID" json:"ext_reason_id"`
 	ExtReasonText            string          `gorm:"column:ext_reason_text;size:255;comment:Upstream after-sale reason text" json:"ext_reason_text"`
 	StdReason                string          `gorm:"column:std_reason;size:64;not null;default:'其他';comment:Standardized 7-category refund reason" json:"std_reason"`

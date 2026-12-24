@@ -343,3 +343,146 @@ func TestV96NormalizerReviewRegressions(t *testing.T) {
 		t.Fatalf("expected private-site mixed module to leave omitted flag as spot, got mixed=%v items=%+v", normPSMixed.IsMixedOrder, normPSMixed.Items)
 	}
 }
+
+func TestLiveXHSPayloadCalibration(t *testing.T) {
+	// 1. Live XHS orderType=4 with presaleDeliveryStartTime and numeric deliveryMode=0 maps to ModuleXHSPresale + IsPresale=true.
+	rawOrder := []byte(`{
+		"orderId":"P811636841158035931",
+		"orderType":4,
+		"orderStatus":4,
+		"createdTime":1796084841000,
+		"paidTime":1796084842000,
+		"presaleDeliveryStartTime":1811636842000,
+		"presaleDeliveryEndTime":1811636842000,
+		"totalPayAmount":6600,
+		"totalShippingFree":0,
+		"skuList":[{
+			"itemId":"6a55b5076cbefa0001c72b4a",
+			"skuId":"6a55b5076cbefa0001c72b51",
+			"itemName":"【预售】角落生物手玉",
+			"deliveryMode":0,
+			"skuQuantity":1,
+			"skuDetailList":[{
+				"skuId":"6a55b5076cbefa0001c72b51",
+				"scSkuCode":"XHS-4H0KPFKZL1XC",
+				"barcode":"XHS-4H0KPFKZL1XC",
+				"skuName":"【预售】角落生物手玉 绿鹅",
+				"quantity":1,
+				"pricePerSku":7400,
+				"paidAmountPerSku":6600,
+				"rawPricePerSku":7900
+			}]
+		}]
+	}`)
+	var od xhs.GetOrderDetailResp
+	if err := json.Unmarshal(rawOrder, &od); err != nil {
+		t.Fatalf("unmarshal live order: %v", err)
+	}
+	normOrd := NormalizeXHSOrder("seller-1", &od, rawOrder, NormalizerConfig{})
+	if normOrd.Order.Module != ModuleXHSPresale {
+		t.Fatalf("expected orderType=4 module=%q, got %q", ModuleXHSPresale, normOrd.Order.Module)
+	}
+	if len(normOrd.Order.Items) != 1 || !normOrd.Order.Items[0].IsPresale {
+		t.Fatalf("expected presale line item, got %+v", normOrd.Order.Items)
+	}
+
+	// 2. Live XHS afterSale.getAfterSaleDetail returns skuId/skuName/scSkucode (no itemId/skucode);
+	// BackfillRefundItemsFromOrder resolves ExtItemID from parent order items.
+	rawRefund := []byte(`{
+		"returnsId":"R8418770159620773",
+		"orderId":"P811636841158035931",
+		"returnType":5,
+		"status":4,
+		"refundStatus":2,
+		"reasonId":700005,
+		"reason":"发货时间太长",
+		"createdAt":1796085742000,
+		"refundTime":1796085750000,
+		"refundFee":66,
+		"skus":[{
+			"skuId":"6a55b5076cbefa0001c72b51",
+			"scSkucode":"XHS-4H0KPFKZL1XC",
+			"barcode":"XHS-4H0KPFKZL1XC",
+			"skuName":"【预售】角落生物手玉 绿鹅",
+			"price":66,
+			"returnPrice":66,
+			"boughtCount":1,
+			"appliedCount":1,
+			"returnedCount":1,
+			"refundedCount":1,
+			"exchangeSkuId":"ex-sku-1",
+			"exchangeSkuName":"换货商品",
+			"exchangeScskuCode":"XHS-EX-1"
+		}]
+	}`)
+	var rd xhs.AfterSaleDetailResp
+	if err := json.Unmarshal(rawRefund, &rd); err != nil {
+		t.Fatalf("unmarshal live refund: %v", err)
+	}
+	normRef := NormalizeXHSRefund("seller-1", &rd, rawRefund, NormalizerConfig{RefundAmountUnit: xhs.AmountUnitYuan})
+	if normRef.Refund.StdReason != StdReasonSlowShipping {
+		t.Fatalf("expected reason %q -> %q, got %q", "发货时间太长", StdReasonSlowShipping, normRef.Refund.StdReason)
+	}
+	if len(normRef.Refund.Items) != 1 {
+		t.Fatalf("expected 1 refund item, got %d", len(normRef.Refund.Items))
+	}
+	ri := normRef.Refund.Items[0]
+	if ri.ExtSkuCode != "XHS-4H0KPFKZL1XC" || ri.ProductName == "" || ri.ExchangeItemID != "ex-sku-1" || ri.ExchangeSkuCode != "XHS-EX-1" {
+		t.Fatalf("live refund sku fields not parsed properly: %+v", ri)
+	}
+
+	// Enrich with parent order times & items -> resolves ExtItemID and DelayBand=0 (15m <= 30m).
+	ot := &OrderTimes{
+		OrderTime: normOrd.Order.OrderTime,
+		PayTime:   normOrd.Order.PayTime,
+		Items: []OrderItemRef{{
+			ExtItemID:   normOrd.Order.Items[0].ExtItemID,
+			ExtSkuCode:  normOrd.Order.Items[0].ExtSkuCode,
+			Barcode:     normOrd.Order.Items[0].Barcode,
+			ProductName: normOrd.Order.Items[0].ProductName,
+		}},
+	}
+	EnrichRefund(normRef, ot, nil, nil)
+	if normRef.Refund.DelayBand != 0 {
+		t.Fatalf("expected delay_band=0 for 15m refund, got %d", normRef.Refund.DelayBand)
+	}
+	if normRef.Refund.Items[0].ExtItemID != "6a55b5076cbefa0001c72b4a" {
+		t.Fatalf("expected backfilled ExtItemID=6a55b5076cbefa0001c72b4a, got %q", normRef.Refund.Items[0].ExtItemID)
+	}
+
+	// 3. BackfillRefundItemsFromOrder still fills missing ExtSkuCode/IP/Category when ExtItemID+ProductName are already present.
+	legacyRef := &NormalizedRefund{
+		Items: []NormalizedRefundItem{{
+			ExtItemID:   "ITEM-A",
+			ProductName: "手办A",
+			IP:          DefaultDimUnknown,
+			Category:    DefaultDimUnknown,
+		}},
+	}
+	BackfillRefundItemsFromOrder(legacyRef, &OrderTimes{
+		Items: []OrderItemRef{
+			{ExtItemID: "ITEM-A", ExtSkuCode: "SKU-A", ProductName: "手办A", IP: "轻松熊", Category: "公仔"},
+			{ExtItemID: "ITEM-B", ExtSkuCode: "SKU-B", ProductName: "手办B", IP: "三丽鸥", Category: "挂件"},
+		},
+	})
+	if legacyRef.Items[0].ExtSkuCode != "SKU-A" || legacyRef.Items[0].IP != "轻松熊" || legacyRef.Items[0].Category != "公仔" {
+		t.Fatalf("expected legacy refund line to backfill sku/IP/category, got %+v", legacyRef.Items[0])
+	}
+
+	// 4. Multi-line parent order with an empty-ExtItemID sibling must NOT misattribute unmatched refund lines.
+	ambigRef := &NormalizedRefund{
+		Items: []NormalizedRefundItem{{
+			ExtItemID:  "",
+			ExtSkuCode: "UNMATCHED-SKU",
+		}},
+	}
+	BackfillRefundItemsFromOrder(ambigRef, &OrderTimes{
+		Items: []OrderItemRef{
+			{ExtItemID: "ITEM-A", ExtSkuCode: "SKU-A"},
+			{ExtItemID: "", ExtSkuCode: "SKU-EMPTY"},
+		},
+	})
+	if ambigRef.Items[0].ExtItemID != "" {
+		t.Fatalf("expected empty ExtItemID when parent order has empty-ID sibling, got %q", ambigRef.Items[0].ExtItemID)
+	}
+}

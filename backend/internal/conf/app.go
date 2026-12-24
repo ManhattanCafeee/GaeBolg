@@ -315,7 +315,7 @@ func LoadApp() {
 	App.XHSProductSyncEnabled = vipers.Get("xhs.product_sync_enabled", true)
 	App.XHSSettlementSyncEnabled = vipers.Get("xhs.settlement_sync_enabled", true)
 	App.XHSCpsSyncEnabled = vipers.Get("xhs.cps_sync_enabled", false)
-	App.XHSProductListMethod = strings.TrimSpace(vipers.Get("xhs.product_list_method", "product.getDetailItemList"))
+	App.XHSProductListMethod = strings.TrimSpace(vipers.Get("xhs.product_list_method", "product.getDetailSkuList"))
 	App.XHSSettlementBillMethod = strings.TrimSpace(vipers.Get("xhs.settlement_bill_method", "finance.getMonthSettleBillUrl"))
 	App.XHSCpsDetailMethod = strings.TrimSpace(vipers.Get("xhs.cps_detail_method", "order.getCpsUserSettleDetail"))
 

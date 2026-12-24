@@ -256,11 +256,15 @@ func (e *ReplayEngine) ReplayChannel(ctx context.Context, channel string, from, 
 					orderTimes = ot
 				}
 			}
+			BackfillRefundItemsFromOrder(&rawRef.Refund, orderTimes)
 			var dims map[SkuLookupKey]SkuDim
 			if len(rawRef.Refund.Items) > 0 {
-				keys := make([]SkuLookupKey, 0, len(rawRef.Refund.Items))
+				keys := make([]SkuLookupKey, 0, len(rawRef.Refund.Items)*2)
 				for _, it := range rawRef.Refund.Items {
 					keys = append(keys, SkuLookupKey{ExtItemID: it.ExtItemID, ExtSkuCode: it.ExtSkuCode})
+					if it.ExtSkuCode != "" {
+						keys = append(keys, SkuLookupKey{ExtItemID: it.ExtItemID, ExtSkuCode: ""})
+					}
 				}
 				var err error
 				dims, err = e.repo.LookupSkuMappings(ctx, ch, keys)

@@ -255,7 +255,7 @@ func RunXHSProbe(probeType, targetID, sellerFilter string) (string, error) {
 		}
 	case "settlement":
 		if id == "" {
-			id = time.Now().In(shanghaiLoc()).AddDate(0, -1, 0).Format("2006-01")
+			id = previousCalendarMonth(time.Now().In(shanghaiLoc()))
 		}
 		resp, r, cerr := rt.client.GetMonthlySettlementURL(ctx, tok, id)
 		raw, err = r, cerr
@@ -271,8 +271,18 @@ func RunXHSProbe(probeType, targetID, sellerFilter string) (string, error) {
 		if err == nil && resp != nil {
 			diag = fmt.Sprintf("seller=%s method=%s orderId=%s details=%d", sellerID, conf.App.XHSCpsDetailMethod, id, len(resp.CpsUserSettleDetails))
 		}
+	case "raw":
+		method, params, perr := parseRawProbeSpec(id)
+		if perr != nil {
+			return "", perr
+		}
+		r, cerr := rt.client.Call(ctx, method, tok, params, nil)
+		raw, err = r, cerr
+		if err == nil {
+			diag = fmt.Sprintf("seller=%s method=%s bytes=%d", sellerID, method, len(raw))
+		}
 	default:
-		return "", fmt.Errorf("unknown -xhs-probe %q (want order | after_sale | product | categories | settlement | cps)", probeType)
+		return "", fmt.Errorf("unknown -xhs-probe %q (want order | after_sale | product | categories | settlement | cps | raw)", probeType)
 	}
 
 	if err != nil {
@@ -283,4 +293,26 @@ func RunXHSProbe(probeType, targetID, sellerFilter string) (string, error) {
 		return fmt.Sprintf("[probe:%s] %s\n%s", kind, diag, pretty.String()), nil
 	}
 	return fmt.Sprintf("[probe:%s] %s\n%s", kind, diag, string(raw)), nil
+}
+
+func parseRawProbeSpec(rawSpec string) (string, map[string]any, error) {
+	id := strings.TrimSpace(rawSpec)
+	if id == "" {
+		return "", nil, fmt.Errorf("-xhs-probe-id (method or method|{json}) is required for raw probe")
+	}
+	method := id
+	params := map[string]any{}
+	if sep := strings.IndexByte(id, '|'); sep >= 0 {
+		method = strings.TrimSpace(id[:sep])
+		rawBody := strings.TrimSpace(id[sep+1:])
+		if rawBody != "" {
+			if err := json.Unmarshal([]byte(rawBody), &params); err != nil {
+				return "", nil, fmt.Errorf("invalid raw probe JSON params: %w", err)
+			}
+		}
+	}
+	if method == "" {
+		return "", nil, fmt.Errorf("-xhs-probe-id requires a non-empty method before '|'")
+	}
+	return method, params, nil
 }

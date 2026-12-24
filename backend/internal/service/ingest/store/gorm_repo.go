@@ -338,7 +338,7 @@ func (r *GormRepository) UpsertRefundWithItems(ctx context.Context, refund *inge
 func (r *GormRepository) FindOrderTimesByExtID(ctx context.Context, channel, extOrderID string) (*ingest.OrderTimes, bool, error) {
 	var row db.FactOrder
 	err := r.tx.WithContext(ctx).
-		Select("order_time, pay_time, confirm_time, batch_completed_at, shipping_fee, module, buyer_key, is_paid").
+		Select("id, order_time, pay_time, confirm_time, batch_completed_at, shipping_fee, module, buyer_key, is_paid").
 		Where("channel = ? AND ext_order_id = ?", channel, extOrderID).
 		First(&row).Error
 	if err != nil {
@@ -346,6 +346,25 @@ func (r *GormRepository) FindOrderTimesByExtID(ctx context.Context, channel, ext
 			return nil, false, nil
 		}
 		return nil, false, err
+	}
+	var itemRows []db.FactOrderItem
+	if err := r.tx.WithContext(ctx).
+		Select("ext_item_id, ext_sku_code, barcode, product_name, ip, category").
+		Where("order_id = ?", row.ID).
+		Order("id asc").
+		Find(&itemRows).Error; err != nil {
+		return nil, false, err
+	}
+	items := make([]ingest.OrderItemRef, 0, len(itemRows))
+	for _, it := range itemRows {
+		items = append(items, ingest.OrderItemRef{
+			ExtItemID:   it.ExtItemID,
+			ExtSkuCode:  it.ExtSkuCode,
+			Barcode:     it.Barcode,
+			ProductName: it.ProductName,
+			IP:          it.IP,
+			Category:    it.Category,
+		})
 	}
 	return &ingest.OrderTimes{
 		OrderTime:        row.OrderTime,
@@ -356,6 +375,7 @@ func (r *GormRepository) FindOrderTimesByExtID(ctx context.Context, channel, ext
 		Module:           row.Module,
 		BuyerKey:         row.BuyerKey,
 		IsPaid:           row.IsPaid,
+		Items:            items,
 	}, true, nil
 }
 
