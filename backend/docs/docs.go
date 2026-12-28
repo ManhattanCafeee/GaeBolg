@@ -547,6 +547,9 @@ const docTemplate = `{
                     "id": {
                         "type": "integer"
                     },
+                    "is_buyer_repurchase": {
+                        "type": "boolean"
+                    },
                     "is_confirmed": {
                         "type": "boolean"
                     },
@@ -592,6 +595,9 @@ const docTemplate = `{
                     },
                     "original_order_id": {
                         "type": "string"
+                    },
+                    "package_count": {
+                        "type": "integer"
                     },
                     "package_type": {
                         "type": "integer"
@@ -880,6 +886,24 @@ const docTemplate = `{
                     "content": {
                         "items": {
                             "$ref": "#/components/schemas/root.AdminOut"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "page": {
+                        "type": "integer"
+                    },
+                    "total": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "orms.Page-root_InventorySnapshotOut": {
+                "properties": {
+                    "content": {
+                        "items": {
+                            "$ref": "#/components/schemas/root.InventorySnapshotOut"
                         },
                         "type": "array",
                         "uniqueItems": false
@@ -1471,14 +1495,18 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "direction": {
-                        "description": "positive | reverse | neutral",
+                        "description": "positive | reverse | neutral | range",
                         "type": "string"
                     },
                     "format": {
-                        "description": "money | percent | int",
+                        "description": "money | percent | int | decimal",
                         "type": "string"
                     },
                     "formula": {
+                        "type": "string"
+                    },
+                    "group": {
+                        "description": "amount | freight | trade | fulfill",
                         "type": "string"
                     },
                     "key": {
@@ -1497,7 +1525,7 @@ const docTemplate = `{
                         "type": "boolean"
                     },
                     "type": {
-                        "description": "sum | calc | ratio",
+                        "description": "sum | calc | ratio | stock | stockAmt",
                         "type": "string"
                     }
                 },
@@ -1514,7 +1542,22 @@ const docTemplate = `{
                     "serviceFee",
                     "grossProfit",
                     "drawRepurchaseRate",
-                    "gapAttr"
+                    "gapAttr",
+                    "freightIncome",
+                    "freightRefund",
+                    "freightCost",
+                    "totalNetRevenue",
+                    "paidOrders",
+                    "totalOrders",
+                    "attachRate",
+                    "avgOrderValue",
+                    "repurchaseRate",
+                    "unitsSold",
+                    "shippedOrders",
+                    "shippingPackages",
+                    "confirmedOrders",
+                    "inventory",
+                    "inventoryAmount"
                 ],
                 "type": "string",
                 "x-enum-varnames": [
@@ -1527,7 +1570,22 @@ const docTemplate = `{
                     "MetricServiceFee",
                     "MetricGrossProfit",
                     "MetricDrawRepurchaseRate",
-                    "MetricGapAttr"
+                    "MetricGapAttr",
+                    "MetricFreightIncome",
+                    "MetricFreightRefund",
+                    "MetricFreightCost",
+                    "MetricTotalNetRevenue",
+                    "MetricPaidOrders",
+                    "MetricTotalOrders",
+                    "MetricAttachRate",
+                    "MetricAvgOrderValue",
+                    "MetricRepurchaseRate",
+                    "MetricUnitsSold",
+                    "MetricShippedOrders",
+                    "MetricShippingPackages",
+                    "MetricConfirmedOrders",
+                    "MetricInventory",
+                    "MetricInventoryAmount"
                 ]
             },
             "revenue.MiniCardOut": {
@@ -2289,6 +2347,130 @@ const docTemplate = `{
                 ],
                 "type": "object"
             },
+            "root.BulkImportOut": {
+                "properties": {
+                    "dry_run": {
+                        "type": "boolean"
+                    },
+                    "dws_rebuilt": {
+                        "type": "boolean"
+                    },
+                    "errors": {
+                        "items": {
+                            "$ref": "#/components/schemas/root.BulkRowError"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "skipped": {
+                        "type": "integer"
+                    },
+                    "total_rows": {
+                        "type": "integer"
+                    },
+                    "upserted": {
+                        "type": "integer"
+                    },
+                    "valid_rows": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "root.BulkRowError": {
+                "properties": {
+                    "field": {
+                        "type": "string"
+                    },
+                    "message": {
+                        "type": "string"
+                    },
+                    "row": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "root.FreightRateItem": {
+                "properties": {
+                    "channel": {
+                        "maxLength": 32,
+                        "type": "string"
+                    },
+                    "forward_per_package": {
+                        "type": "string"
+                    },
+                    "reverse_per_refund": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "channel"
+                ],
+                "type": "object"
+            },
+            "root.FreightRatesPayload": {
+                "properties": {
+                    "rates": {
+                        "items": {
+                            "$ref": "#/components/schemas/root.FreightRateItem"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "rates"
+                ],
+                "type": "object"
+            },
+            "root.InventorySnapshotOut": {
+                "properties": {
+                    "buyable": {
+                        "type": "boolean"
+                    },
+                    "category": {
+                        "type": "string"
+                    },
+                    "channel": {
+                        "type": "string"
+                    },
+                    "ext_item_id": {
+                        "type": "string"
+                    },
+                    "ext_sku_code": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "integer"
+                    },
+                    "ip": {
+                        "type": "string"
+                    },
+                    "product_name": {
+                        "type": "string"
+                    },
+                    "seller_id": {
+                        "type": "string"
+                    },
+                    "snapshot_date": {
+                        "type": "string"
+                    },
+                    "source": {
+                        "type": "string"
+                    },
+                    "stock_qty": {
+                        "type": "integer"
+                    },
+                    "synced_at": {
+                        "type": "string"
+                    },
+                    "unit_cost_snapshot": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
             "root.IpBanOut": {
                 "properties": {
                     "created_at": {
@@ -2335,6 +2517,9 @@ const docTemplate = `{
                     "commission_actual": {
                         "type": "string"
                     },
+                    "freight_cost_actual": {
+                        "type": "string"
+                    },
                     "goods_amount_actual": {
                         "type": "string"
                     },
@@ -2367,6 +2552,9 @@ const docTemplate = `{
                         "type": "string"
                     },
                     "commission_actual": {
+                        "type": "string"
+                    },
+                    "freight_cost_actual": {
                         "type": "string"
                     },
                     "goods_amount_actual": {
@@ -3481,6 +3669,7 @@ const docTemplate = `{
                     "target": {
                         "enum": [
                             "product",
+                            "inventory",
                             "settlement",
                             "cps"
                         ],
@@ -4626,7 +4815,7 @@ const docTemplate = `{
         },
         "/open/api/v1/revenue/summary": {
             "get": {
-                "description": "Returns all 10 revenue \u0026 after-sales metric cards with period comparison and definitions.",
+                "description": "Returns V9.6 metric cards across amount, freight, trade, and fulfill groups (all 25 by default, filterable via groups) with period comparison and definitions.",
                 "operationId": "OpenRevenue__summary",
                 "parameters": [
                     {
@@ -4700,6 +4889,14 @@ const docTemplate = `{
                         "description": "Comma-separated category list",
                         "in": "query",
                         "name": "categories",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated metric groups (amount|freight|trade|fulfill|all; defaults to all)",
+                        "in": "query",
+                        "name": "groups",
                         "schema": {
                             "type": "string"
                         }
@@ -4793,7 +4990,7 @@ const docTemplate = `{
                         "OpenTimestamp": []
                     }
                 ],
-                "summary": "Revenue Summary (10 Metrics)",
+                "summary": "Revenue \u0026 Operations Summary (25 V9.6 Metrics across 4 Groups)",
                 "tags": [
                     "open-revenue"
                 ]
@@ -4980,7 +5177,7 @@ const docTemplate = `{
                 "operationId": "OpenRevenue__trend",
                 "parameters": [
                     {
-                        "description": "Metric key (netRevenue|revenue|targetRate|refundAmount|netRefundRate|refundOrders|serviceFee|grossProfit|drawRepurchaseRate|gapAttr)",
+                        "description": "Metric key (any of the 25 V9.6 metrics across amount/freight/trade/fulfill)",
                         "in": "query",
                         "name": "metric",
                         "required": true,
@@ -6875,6 +7072,205 @@ const docTemplate = `{
                 ]
             }
         },
+        "/root/api/v1/revenue-cfg/freight-rates": {
+            "get": {
+                "description": "Returns per-channel estimated forward per-package and reverse per-refund freight cost rates.",
+                "operationId": "RevenueCfg__getFreightRates",
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/root.FreightRatesPayload"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "Get Configurable Freight Cost Rates",
+                "tags": [
+                    "a-root-revenue-cfg"
+                ]
+            },
+            "put": {
+                "description": "Saves per-channel estimated forward per-package and reverse per-refund freight cost rates.",
+                "operationId": "RevenueCfg__updateFreightRates",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "oneOf": [
+                                    {
+                                        "type": "object"
+                                    },
+                                    {
+                                        "$ref": "#/components/schemas/root.FreightRatesPayload",
+                                        "summary": "data",
+                                        "description": "Per-channel freight cost rates"
+                                    }
+                                ]
+                            }
+                        }
+                    },
+                    "description": "Per-channel freight cost rates",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/root.FreightRatesPayload"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "Update Configurable Freight Cost Rates",
+                "tags": [
+                    "a-root-revenue-cfg"
+                ]
+            }
+        },
+        "/root/api/v1/revenue-cfg/inventory-snapshots": {
+            "get": {
+                "description": "Paginated list of point-in-time SKU inventory snapshots (fact_inventory_daily).",
+                "operationId": "RevenueCfg__listInventorySnapshots",
+                "parameters": [
+                    {
+                        "description": "Page number",
+                        "in": "query",
+                        "name": "page",
+                        "schema": {
+                            "default": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Page size",
+                        "in": "query",
+                        "name": "size",
+                        "schema": {
+                            "default": 20,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Filter by YYYY-MM-DD snapshot date",
+                        "in": "query",
+                        "name": "snapshot_date",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Filter by channel",
+                        "in": "query",
+                        "name": "channel",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Filter by IP",
+                        "in": "query",
+                        "name": "ip",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Filter by category",
+                        "in": "query",
+                        "name": "category",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Filter rows with missing unit_cost_snapshot",
+                        "in": "query",
+                        "name": "missing_cost",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/orms.Page-root_InventorySnapshotOut"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "List Daily Inventory Snapshots",
+                "tags": [
+                    "a-root-revenue-cfg"
+                ]
+            }
+        },
         "/root/api/v1/revenue-cfg/monthly-targets": {
             "get": {
                 "description": "Lists monthly channel net revenue targets with optional channel and month range filters.",
@@ -7076,6 +7472,127 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "Batch Upsert Monthly Targets",
+                "tags": [
+                    "a-root-revenue-cfg"
+                ]
+            }
+        },
+        "/root/api/v1/revenue-cfg/monthly-targets/export": {
+            "get": {
+                "description": "Exports monthly_targets as UTF-8 BOM CSV for Excel editing.",
+                "operationId": "RevenueCfg__exportMonthlyTargets",
+                "parameters": [
+                    {
+                        "description": "Filter by channel",
+                        "in": "query",
+                        "name": "channel",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/csv": {
+                                "schema": {
+                                    "type": "file"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "500": {
+                        "content": {
+                            "text/csv": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "Export Monthly Targets (CSV)",
+                "tags": [
+                    "a-root-revenue-cfg"
+                ]
+            }
+        },
+        "/root/api/v1/revenue-cfg/monthly-targets/import": {
+            "post": {
+                "description": "Bulk imports monthly channel revenue targets from uploaded CSV or XLSX.",
+                "operationId": "RevenueCfg__importMonthlyTargets",
+                "parameters": [
+                    {
+                        "description": "Validate only without persisting",
+                        "in": "query",
+                        "name": "dry_run",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "title": "file",
+                                "type": "file"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "CSV (UTF-8/GBK) or XLSX file",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/root.BulkImportOut"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "Import Monthly Targets (CSV / XLSX)",
                 "tags": [
                     "a-root-revenue-cfg"
                 ]
@@ -7952,6 +8469,151 @@ const docTemplate = `{
                     }
                 ],
                 "summary": "Batch Upsert SKU Dimension Mappings",
+                "tags": [
+                    "a-root-revenue-cfg"
+                ]
+            }
+        },
+        "/root/api/v1/revenue-cfg/sku-mappings/export": {
+            "get": {
+                "description": "Exports sku_dim_mappings as UTF-8 BOM CSV for Excel editing (unit_cost, IP, category, module_override, is_presale).",
+                "operationId": "RevenueCfg__exportSkuMappings",
+                "parameters": [
+                    {
+                        "description": "Filter by channel",
+                        "in": "query",
+                        "name": "channel",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Only export SKUs missing unit_cost",
+                        "in": "query",
+                        "name": "missing_cost",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "description": "Only export SKUs with IP 未分类 or empty",
+                        "in": "query",
+                        "name": "unmapped_ip",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "text/csv": {
+                                "schema": {
+                                    "type": "file"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "500": {
+                        "content": {
+                            "text/csv": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "Export SKU Dimension Mappings (CSV)",
+                "tags": [
+                    "a-root-revenue-cfg"
+                ]
+            }
+        },
+        "/root/api/v1/revenue-cfg/sku-mappings/import": {
+            "post": {
+                "description": "Bulk imports SKU IP, category, module_override, is_presale, and unit_cost from uploaded CSV or XLSX.",
+                "operationId": "RevenueCfg__importSkuMappings",
+                "parameters": [
+                    {
+                        "description": "Validate only without persisting",
+                        "in": "query",
+                        "name": "dry_run",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "description": "Trigger async DWS rebuild for touched channels after import",
+                        "in": "query",
+                        "name": "rebuild_dws",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/x-www-form-urlencoded": {
+                            "schema": {
+                                "title": "file",
+                                "type": "file"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "CSV (UTF-8/GBK) or XLSX file",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/root.BulkImportOut"
+                                }
+                            }
+                        },
+                        "description": "OK"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Bad Request"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Fail"
+                                }
+                            }
+                        },
+                        "description": "Internal Server Error"
+                    }
+                },
+                "security": [
+                    {
+                        "Bearer": []
+                    }
+                ],
+                "summary": "Import SKU Dimension Mappings (CSV / XLSX)",
                 "tags": [
                     "a-root-revenue-cfg"
                 ]

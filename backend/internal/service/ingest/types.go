@@ -54,6 +54,7 @@ const (
 	BizAfterSaleInc      = "after_sale_inc"
 	BizAfterSaleBackfill = "after_sale_backfill"
 	BizProductCatalog    = "product_catalog"
+	BizInventorySnapshot = "inventory_snapshot"
 	BizSettlementMonthly = "settlement_monthly"
 	BizOrderCPS          = "order_cps"
 
@@ -167,6 +168,7 @@ type NormalizedOrder struct {
 	LogisticsMode            string
 	PlanInfoName             string
 	IsUnpack                 bool
+	PackageCount             int
 	ReceiverCountry          string
 	ReceiverProvince         string
 	ReceiverCity             string
@@ -181,6 +183,7 @@ type NormalizedOrder struct {
 	Stage                    string
 	BuyerKey                 string
 	IsRepurchase             bool
+	IsBuyerRepurchase        bool
 	RepurchaseExplicit       bool // true when upstream explicitly supplied is_repurchase
 	DrawKind                 string
 	DrawBatchID              string

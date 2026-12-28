@@ -11,6 +11,7 @@ const (
 	MethodCommonGetCategories          = "common.getCategories"
 	MethodCommonGetBrand               = "common.getBrand"
 	MethodCommonGetAttributeLists      = "common.getAttributeLists"
+	MethodInventoryGetSkuStock         = "inventory.getSkuStock"
 )
 
 // ListDetailItemsReq defines query parameters for product.getDetailItemList.
@@ -366,6 +367,45 @@ func (c *Client) ListDetailItems(ctx context.Context, accessToken string, req Li
 	}
 	var out ListDetailItemsResp
 	raw, err := c.Call(ctx, c.productListMethod(), accessToken, params, &out)
+	if err != nil {
+		return nil, raw, err
+	}
+	return &out, raw, nil
+}
+
+// SkuStockResp models the response of inventory.getSkuStock (Inventory 3.0).
+type SkuStockResp struct {
+	SkuID             string  `json:"skuId"`
+	Stock             FlexInt `json:"stock"`
+	Available         FlexInt `json:"available"`
+	Standalone        FlexInt `json:"standalone"`
+	Occupied          FlexInt `json:"occupied"`
+	Reserved          FlexInt `json:"reserved"`
+	Total             FlexInt `json:"total"`
+	StockWithActivity FlexInt `json:"stockWithActivity"`
+}
+
+// EffectiveStock returns the primary on-hand/available stock quantity from inventory.getSkuStock.
+func (s SkuStockResp) EffectiveStock() int {
+	if s.Available > 0 {
+		return int(s.Available)
+	}
+	if s.Stock > 0 {
+		return int(s.Stock)
+	}
+	if s.Standalone > 0 {
+		return int(s.Standalone)
+	}
+	return int(s.Total)
+}
+
+// GetSkuStock calls inventory.getSkuStock (Product/Inventory 3.0) to fetch live stock for a single skuId.
+func (c *Client) GetSkuStock(ctx context.Context, accessToken, skuID string) (*SkuStockResp, json.RawMessage, error) {
+	params := map[string]any{
+		"skuId": strings.TrimSpace(skuID),
+	}
+	var out SkuStockResp
+	raw, err := c.Call(ctx, MethodInventoryGetSkuStock, accessToken, params, &out)
 	if err != nil {
 		return nil, raw, err
 	}

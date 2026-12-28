@@ -122,6 +122,17 @@ func ResolveFilter(f Filter) (*ResolvedFilter, error) {
 		return nil, fmt.Errorf("%w: invalid stage %q: want all | before | after", ErrInvalidInput, f.Stage)
 	}
 
+	var resolvedGroups []string
+	for _, raw := range cleanStringSlice(f.Groups) {
+		g := strings.ToLower(raw)
+		switch g {
+		case "all", GroupAmount, GroupFreight, GroupTrade, GroupFulfill:
+			resolvedGroups = append(resolvedGroups, g)
+		default:
+			return nil, fmt.Errorf("%w: invalid group %q: want amount | freight | trade | fulfill | all", ErrInvalidInput, raw)
+		}
+	}
+
 	return &ResolvedFilter{
 		StartDate:    st.Format(dateLayout),
 		EndDate:      ed.Format(dateLayout),
@@ -135,6 +146,7 @@ func ResolveFilter(f Filter) (*ResolvedFilter, error) {
 		Modules:      cleanStringSlice(f.Modules),
 		IPs:          cleanStringSlice(f.IPs),
 		Categories:   cleanStringSlice(f.Categories),
+		Groups:       resolvedGroups,
 		CleanMode:    f.CleanMode,
 	}, nil
 }
@@ -286,11 +298,12 @@ func (idx *TargetIndex) CompletedMonths(endDate string) []string {
 	return out
 }
 
-// SettlementIndex indexes complete parsed monthly platform service fees by (month, channel),
+// SettlementIndex indexes complete parsed monthly platform service fees and actual freight costs by (month, channel),
 // summing across sellers in the same channel/month ONLY when all sellers for that (month, channel)
-// have bill_status=="parsed" and a non-nil ServiceFeeActual.
+// have bill_status=="parsed" and a non-nil value.
 type SettlementIndex struct {
-	byMonthChannel map[string]decimal.Decimal
+	byMonthChannel        map[string]decimal.Decimal
+	freightByMonthChannel map[string]decimal.Decimal
 }
 
 // BuildSettlementIndex builds a lookup table from MonthlySettlementRow records.
@@ -299,11 +312,17 @@ type SettlementIndex struct {
 // presenting a partial sum as settled.
 func BuildSettlementIndex(rows []MonthlySettlementRow) *SettlementIndex {
 	idx := &SettlementIndex{
-		byMonthChannel: make(map[string]decimal.Decimal),
+		byMonthChannel:        make(map[string]decimal.Decimal),
+		freightByMonthChannel: make(map[string]decimal.Decimal),
 	}
 	sums := make(map[string]decimal.Decimal)
 	hasParsed := make(map[string]bool)
 	incomplete := make(map[string]bool)
+
+	freightSums := make(map[string]decimal.Decimal)
+	hasFreight := make(map[string]bool)
+	freightIncomplete := make(map[string]bool)
+
 	for _, r := range rows {
 		if r.Month == "" || r.Channel == "" {
 			continue
@@ -311,17 +330,45 @@ func BuildSettlementIndex(rows []MonthlySettlementRow) *SettlementIndex {
 		key := r.Month + "|" + r.Channel
 		if r.BillStatus != "parsed" || r.ServiceFeeActual == nil {
 			incomplete[key] = true
-			continue
+		} else {
+			hasParsed[key] = true
+			sums[key] = sums[key].Add(*r.ServiceFeeActual)
 		}
-		hasParsed[key] = true
-		sums[key] = sums[key].Add(*r.ServiceFeeActual)
+		if r.BillStatus != "parsed" || r.FreightCostActual == nil {
+			freightIncomplete[key] = true
+		} else {
+			hasFreight[key] = true
+			freightSums[key] = freightSums[key].Add(*r.FreightCostActual)
+		}
 	}
 	for key, sum := range sums {
 		if hasParsed[key] && !incomplete[key] {
 			idx.byMonthChannel[key] = sum
 		}
 	}
+	for key, sum := range freightSums {
+		if hasFreight[key] && !freightIncomplete[key] {
+			idx.freightByMonthChannel[key] = sum
+		}
+	}
 	return idx
+}
+
+// DailyActualFreightCost returns the daily prorated actual freight cost for (date, channel) if a complete monthly record exists.
+func (idx *SettlementIndex) DailyActualFreightCost(date, channel string) (decimal.Decimal, bool) {
+	if idx == nil || len(date) < 7 {
+		return decimal.Zero, false
+	}
+	month := date[:7]
+	monthly, ok := idx.freightByMonthChannel[month+"|"+channel]
+	if !ok {
+		return decimal.Zero, false
+	}
+	days, err := DaysInMonth(month)
+	if err != nil || days <= 0 {
+		return decimal.Zero, false
+	}
+	return monthly.Div(decimal.NewFromInt(int64(days))), true
 }
 
 // ChannelsWithActualInRange returns the sorted set of channels that have at least one

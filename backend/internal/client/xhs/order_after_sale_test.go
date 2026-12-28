@@ -175,6 +175,22 @@ func TestAfterSaleFlexFieldDecoding(t *testing.T) {
 		}
 	})
 
+	t.Run("detail accepts unquoted numeric -1 boolean sentinel", func(t *testing.T) {
+		var got AfterSaleDetailResp
+		if err := json.Unmarshal([]byte(`{"returnsId":"R4645560124490127","returnExpressRefunded":-1,"shipNeeded":-1}`), &got); err != nil {
+			t.Fatalf("unmarshal after-sale detail: %v", err)
+		}
+		if got.ReturnsID != "R4645560124490127" {
+			t.Fatalf("ReturnsID = %q", got.ReturnsID)
+		}
+		if bool(got.ReturnExpressRefunded) {
+			t.Fatal("ReturnExpressRefunded = true, want false")
+		}
+		if bool(got.ShipNeeded) {
+			t.Fatal("ShipNeeded = true, want false")
+		}
+	})
+
 	t.Run("FlexBool accepts supported representations", func(t *testing.T) {
 		cases := []struct {
 			name  string
@@ -185,6 +201,8 @@ func TestAfterSaleFlexFieldDecoding(t *testing.T) {
 			{name: "bool false", input: `false`, want: false},
 			{name: "number one", input: `1`, want: true},
 			{name: "number zero", input: `0`, want: false},
+			{name: "number minus one sentinel", input: `-1`, want: false},
+			{name: "number two", input: `2`, want: true},
 			{name: "string true", input: `"true"`, want: true},
 			{name: "string with spaces", input: `" TRUE "`, want: true},
 			{name: "string yes", input: `"yes"`, want: true},
@@ -192,6 +210,7 @@ func TestAfterSaleFlexFieldDecoding(t *testing.T) {
 			{name: "string false", input: `"false"`, want: false},
 			{name: "string no", input: `"no"`, want: false},
 			{name: "string zero", input: `"0"`, want: false},
+			{name: "string minus one", input: `"-1"`, want: false},
 			{name: "empty string", input: `""`, want: false},
 			{name: "whitespace string", input: `"   "`, want: false},
 			{name: "quoted null", input: `"null"`, want: false},

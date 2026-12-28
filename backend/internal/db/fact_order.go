@@ -18,7 +18,7 @@ const (
 // FactOrder stores normalized order header facts across channels, retaining raw upstream JSON.
 type FactOrder struct {
 	orms.Model[uint]
-	Channel                  string          `gorm:"column:channel;size:32;not null;uniqueIndex:uk_order;index:idx_pay_time;index:idx_order_time;index:idx_ext_updated;index:idx_buyer_draw,priority:1;comment:Channel identifier" json:"channel"`
+	Channel                  string          `gorm:"column:channel;size:32;not null;uniqueIndex:uk_order;index:idx_pay_time;index:idx_order_time;index:idx_delivery_time;index:idx_confirm_time;index:idx_ext_updated;index:idx_buyer_draw,priority:1;comment:Channel identifier" json:"channel"`
 	SellerID                 string          `gorm:"column:seller_id;size:64;not null;index:idx_seller_id;comment:External merchant seller ID" json:"seller_id"`
 	ExtOrderID               string          `gorm:"column:ext_order_id;size:64;not null;uniqueIndex:uk_order;comment:External order or package ID" json:"ext_order_id"`
 	OriginalOrderID          string          `gorm:"column:original_order_id;size:64;comment:Original order ID for exchange or reship orders" json:"original_order_id"`
@@ -28,8 +28,8 @@ type FactOrder struct {
 	AfterSaleStatus          int             `gorm:"column:after_sale_status;not null;default:0;comment:Upstream after-sale status code" json:"after_sale_status"`
 	OrderTime                time.Time       `gorm:"column:order_time;type:datetime(3);not null;index:idx_order_time;comment:Order creation time" json:"order_time"`
 	PayTime                  *time.Time      `gorm:"column:pay_time;type:datetime(3);index:idx_pay_time;comment:Order payment time" json:"pay_time"`
-	DeliveryTime             *time.Time      `gorm:"column:delivery_time;type:datetime(3);comment:Order shipment time" json:"delivery_time"`
-	ConfirmTime              *time.Time      `gorm:"column:confirm_time;type:datetime(3);comment:Order receipt confirmation or finish time" json:"confirm_time"`
+	DeliveryTime             *time.Time      `gorm:"column:delivery_time;type:datetime(3);index:idx_delivery_time;comment:Order shipment time" json:"delivery_time"`
+	ConfirmTime              *time.Time      `gorm:"column:confirm_time;type:datetime(3);index:idx_confirm_time;comment:Order receipt confirmation or finish time" json:"confirm_time"`
 	CancelTime               *time.Time      `gorm:"column:cancel_time;type:datetime(3);comment:Order cancellation time" json:"cancel_time"`
 	PromiseLastDeliveryTime  *time.Time      `gorm:"column:promise_last_delivery_time;type:datetime(3);comment:Promised latest delivery deadline" json:"promise_last_delivery_time,omitempty"`
 	PresaleDeliveryStartTime *time.Time      `gorm:"column:presale_delivery_start_time;type:datetime(3);comment:Presale delivery window start time" json:"presale_delivery_start_time,omitempty"`
@@ -49,6 +49,7 @@ type FactOrder struct {
 	LogisticsMode            string          `gorm:"column:logistics_mode;size:64;comment:Upstream logistics mode" json:"logistics_mode,omitempty"`
 	PlanInfoName             string          `gorm:"column:plan_info_name;size:128;comment:Logistics plan name" json:"plan_info_name,omitempty"`
 	IsUnpack                 bool            `gorm:"column:is_unpack;not null;default:false;comment:Whether order was split into multiple packages" json:"is_unpack"`
+	PackageCount             int             `gorm:"column:package_count;not null;default:0;comment:Number of outbound logistics packages (0 if unshipped, >=1 if shipped)" json:"package_count"`
 	ReceiverCountry          string          `gorm:"column:receiver_country;size:64;comment:Receiver country name" json:"receiver_country,omitempty"`
 	ReceiverProvince         string          `gorm:"column:receiver_province;size:64;comment:Receiver province name" json:"receiver_province,omitempty"`
 	ReceiverCity             string          `gorm:"column:receiver_city;size:64;comment:Receiver city name" json:"receiver_city,omitempty"`
@@ -63,6 +64,7 @@ type FactOrder struct {
 	Stage                    string          `gorm:"column:stage;size:16;not null;default:'before';index:idx_pay_time;index:idx_order_time;comment:Receipt confirmation stage (before or after)" json:"stage"`
 	BuyerKey                 string          `gorm:"column:buyer_key;size:64;index:idx_buyer_draw,priority:2;comment:Hashed or anonymized buyer identifier" json:"buyer_key"`
 	IsRepurchase             bool            `gorm:"column:is_repurchase;not null;default:false;comment:Repurchase flag for draw modules" json:"is_repurchase"`
+	IsBuyerRepurchase        bool            `gorm:"column:is_buyer_repurchase;not null;default:false;comment:Repurchase flag across all modules for the buyer on this channel" json:"is_buyer_repurchase"`
 	DrawKind                 string          `gorm:"column:draw_kind;size:16;not null;default:'';comment:Draw settlement kind (official or self_made)" json:"draw_kind,omitempty"`
 	DrawBatchID              string          `gorm:"column:draw_batch_id;size:64;comment:Draw pool or batch identifier" json:"draw_batch_id,omitempty"`
 	BatchCompletedAt         *time.Time      `gorm:"column:batch_completed_at;type:datetime(3);comment:Official draw full-batch completion time for profit recognition" json:"batch_completed_at,omitempty"`

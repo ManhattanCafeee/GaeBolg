@@ -28,9 +28,11 @@ type DwsRevenueDaily struct {
 	RepurchaseOrders   int              `gorm:"column:repurchase_orders;not null;default:0;comment:Count of draw-module repurchase paid orders attributed to biz_date" json:"repurchase_orders"`
 	UnitsSold          int              `gorm:"column:units_sold;not null;default:0;comment:Total units sold attributed to biz_date" json:"units_sold"`
 	Revenue            decimal.Decimal  `gorm:"column:revenue;type:decimal(14,2);not null;default:0;comment:Gross goods revenue attributed to biz_date" json:"revenue" swaggertype:"string"`
+	FreightIncome      decimal.Decimal  `gorm:"column:freight_income;type:decimal(14,2);not null;default:0;comment:Shipping fee revenue attributed to biz_date" json:"freight_income" swaggertype:"string"`
 	RefundOrders       int              `gorm:"column:refund_orders;not null;default:0;comment:Count of refunded orders attributed to biz_date" json:"refund_orders"`
 	RefundUnits        int              `gorm:"column:refund_units;not null;default:0;comment:Total refunded units attributed to biz_date" json:"refund_units"`
 	RefundAmount       decimal.Decimal  `gorm:"column:refund_amount;type:decimal(14,2);not null;default:0;comment:Refund goods amount attributed to biz_date" json:"refund_amount" swaggertype:"string"`
+	FreightRefund      decimal.Decimal  `gorm:"column:freight_refund;type:decimal(14,2);not null;default:0;comment:Refund shipping fee amount attributed to biz_date" json:"freight_refund" swaggertype:"string"`
 	GrossProfit        *decimal.Decimal `gorm:"column:gross_profit;type:decimal(14,2);comment:Nullable gross profit when SKU unit cost is configured (nil for presale)" json:"gross_profit" swaggertype:"string"`
 	ServiceFeeEst      decimal.Decimal  `gorm:"column:service_fee_est;type:decimal(14,2);not null;default:0;comment:Estimated platform service fee" json:"service_fee_est" swaggertype:"string"`
 }

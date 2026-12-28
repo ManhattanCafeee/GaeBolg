@@ -75,6 +75,7 @@
   "total_pay_amount": "59.00",
   "is_paid": true,
   "is_confirmed": false,
+  "package_count": 1,
   "buyer_id": "user_10086",
   "buyer_key": "",
   "is_repurchase": null,
@@ -111,7 +112,8 @@
 - **`buyer_id` / `buyer_key`**：若上游传原始 `buyer_id`，本服务入库前自动以 `SHA-256("buyer:private_site:" + buyer_id)` 脱敏存入 `fact_orders.buyer_key`；如上游已提供脱敏 `buyer_key` 则直接使用。
 - **`is_repurchase`（三态）**：
   - 上游显式返回 `true` / `false` 时直接采信；
-  - 上游省略或传 `null` 时，对抽赏模块已支付订单自动查询 `fact_orders` 中同一 `buyer_key` 是否存在更早的抽赏已支付订单来推导。
+  - 上游省略或传 `null` 时，对抽赏模块已支付订单自动查询 `fact_orders` 中同一 `buyer_key` 是否存在更早的抽赏已支付订单来推导；同时为所有具备 `buyer_key` 的订单自动推导全模块复购标记 `is_buyer_repurchase`（驱动 `repurchaseRate` 订单复购占比）。
+- **`package_count`（可选）**：拆包发货包裹数；未发货时为 `0`，已发货且上游未传时默认按 `1` 计入 `shippingPackages`。
 - **金额单位与时间格式**：支持 `amount_unit = "yuan" | "cent"`；时间字段兼容 RFC3339、`YYYY-MM-DD HH:MM:SS`、Unix 毫秒或秒时间戳。
 
 ### 3.2 订单详情（可选 `order_detail_path`）
@@ -157,3 +159,26 @@ Query 参数同订单列表；**单笔售后字段（`data.items[]`）**：
 }
 ```
 - `std_reason` 可留空，入库时优先匹配 `refund_reason_mappings`，未命中自动按关键词归类至 7 类标准退款原因。
+
+---
+
+## 5. 可选库存快照接口（Stage 3 预留）
+
+若后续需将企业私有网站（小程序）SKU 库存纳入 `fact_inventory_daily`（驱动 `inventory` / `inventoryAmount` 指标），建议提供分页只读快照端点：
+
+- **默认路径**：`GET /internal/v1/inventory?page=1&page_size=200`
+- **单条记录字段**：
+  ```json
+  {
+    "seller_id": "default",
+    "item_id": "ITEM-101",
+    "sku_code": "SKU-A",
+    "product_name": "限定一番赏",
+    "ip": "原神",
+    "category": "一番赏",
+    "stock_qty": 120,
+    "buyable": true,
+    "unit_cost": "22.50"
+  }
+  ```
+- 每日抓取一次按 `Asia/Shanghai` 当日落库 `fact_inventory_daily`（`uk_inv_daily` 幂等覆盖）。

@@ -14,7 +14,16 @@ var ErrInvalidInput = errors.New("invalid input")
 // MetricKey identifies one of the 10 revenue & after-sales metrics (group: amount).
 type MetricKey string
 
+// MetricGroup identifies one of the 4 V9.6 dashboard metric groups.
 const (
+	GroupAmount  = "amount"
+	GroupFreight = "freight"
+	GroupTrade   = "trade"
+	GroupFulfill = "fulfill"
+)
+
+const (
+	// Group 1: amount (营收与售后 · 10 metrics)
 	MetricNetRevenue         MetricKey = "netRevenue"
 	MetricRevenue            MetricKey = "revenue"
 	MetricTargetRate         MetricKey = "targetRate"
@@ -25,6 +34,27 @@ const (
 	MetricGrossProfit        MetricKey = "grossProfit"
 	MetricDrawRepurchaseRate MetricKey = "drawRepurchaseRate"
 	MetricGapAttr            MetricKey = "gapAttr"
+
+	// Group 2: freight (运费 · 4 metrics)
+	MetricFreightIncome   MetricKey = "freightIncome"
+	MetricFreightRefund   MetricKey = "freightRefund"
+	MetricFreightCost     MetricKey = "freightCost"
+	MetricTotalNetRevenue MetricKey = "totalNetRevenue"
+
+	// Group 3: trade (交易与用户 · 6 metrics)
+	MetricPaidOrders     MetricKey = "paidOrders"
+	MetricTotalOrders    MetricKey = "totalOrders"
+	MetricAttachRate     MetricKey = "attachRate"
+	MetricAvgOrderValue  MetricKey = "avgOrderValue"
+	MetricRepurchaseRate MetricKey = "repurchaseRate"
+	MetricUnitsSold      MetricKey = "unitsSold"
+
+	// Group 4: fulfill (履约与库存 · 5 metrics)
+	MetricShippedOrders    MetricKey = "shippedOrders"
+	MetricShippingPackages MetricKey = "shippingPackages"
+	MetricConfirmedOrders  MetricKey = "confirmedOrders"
+	MetricInventory        MetricKey = "inventory"
+	MetricInventoryAmount  MetricKey = "inventoryAmount"
 )
 
 const (
@@ -77,8 +107,8 @@ const (
 	StdReasonOther        = "其他"
 )
 
-// AllMetricKeys preserves the canonical display order of the 10 group=amount metrics.
-var AllMetricKeys = []MetricKey{
+// AmountMetricKeys preserves the canonical display order of the 10 group=amount metrics.
+var AmountMetricKeys = []MetricKey{
 	MetricNetRevenue,
 	MetricRevenue,
 	MetricTargetRate,
@@ -89,6 +119,75 @@ var AllMetricKeys = []MetricKey{
 	MetricGrossProfit,
 	MetricDrawRepurchaseRate,
 	MetricGapAttr,
+}
+
+// AllMetricKeys preserves the canonical display order of all 25 V9.6 metrics across 4 groups
+// (keeping the original 10 amount metrics first for backward compatibility).
+var AllMetricKeys = []MetricKey{
+	// amount (10)
+	MetricNetRevenue,
+	MetricRevenue,
+	MetricTargetRate,
+	MetricRefundAmount,
+	MetricNetRefundRate,
+	MetricRefundOrders,
+	MetricServiceFee,
+	MetricGrossProfit,
+	MetricDrawRepurchaseRate,
+	MetricGapAttr,
+	// freight (4)
+	MetricFreightIncome,
+	MetricFreightRefund,
+	MetricFreightCost,
+	MetricTotalNetRevenue,
+	// trade (6)
+	MetricPaidOrders,
+	MetricTotalOrders,
+	MetricAttachRate,
+	MetricAvgOrderValue,
+	MetricRepurchaseRate,
+	MetricUnitsSold,
+	// fulfill (5)
+	MetricShippedOrders,
+	MetricShippingPackages,
+	MetricConfirmedOrders,
+	MetricInventory,
+	MetricInventoryAmount,
+}
+
+// MetricGroupInfo describes one of the 4 V9.6 metric groups.
+type MetricGroupInfo struct {
+	Key  string `json:"key"`
+	Name string `json:"name"`
+}
+
+// AllMetricGroups lists the 4 ordered V9.6 metric groups.
+var AllMetricGroups = []MetricGroupInfo{
+	{Key: GroupAmount, Name: "营收与售后"},
+	{Key: GroupFreight, Name: "运费"},
+	{Key: GroupTrade, Name: "交易与用户"},
+	{Key: GroupFulfill, Name: "履约与库存"},
+}
+
+// MetricKeysForGroups returns the ordered subset of AllMetricKeys matching groups (empty or "all" -> all 25).
+func MetricKeysForGroups(groups []string) []MetricKey {
+	if len(groups) == 0 {
+		return AllMetricKeys
+	}
+	allow := make(map[string]bool, len(groups))
+	for _, g := range groups {
+		if g == "all" {
+			return AllMetricKeys
+		}
+		allow[g] = true
+	}
+	out := make([]MetricKey, 0, len(AllMetricKeys))
+	for _, k := range AllMetricKeys {
+		if allow[MetricDefs[k].Group] {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // DrawModules are mini-program lottery/draw business modules (supporting both plain and prefixed module names).
@@ -159,10 +258,11 @@ var RefundDelayBandDefs = []RefundDelayBandDef{
 // MetricDefinition stores static metadata and business rules for a metric.
 type MetricDefinition struct {
 	Key              MetricKey `json:"key"`
+	Group            string    `json:"group"` // amount | freight | trade | fulfill
 	Name             string    `json:"name"`
-	Type             string    `json:"type"`      // sum | calc | ratio
-	Format           string    `json:"format"`    // money | percent | int
-	Direction        string    `json:"direction"` // positive | reverse | neutral
+	Type             string    `json:"type"`      // sum | calc | ratio | stock | stockAmt
+	Format           string    `json:"format"`    // money | percent | int | decimal
+	Direction        string    `json:"direction"` // positive | reverse | neutral | range
 	Core             bool      `json:"core"`
 	Additive         bool      `json:"additive"`
 	SupportsProducts bool      `json:"supports_products"`
@@ -177,6 +277,7 @@ type MetricDefinition struct {
 var MetricDefs = map[MetricKey]MetricDefinition{
 	MetricNetRevenue: {
 		Key:              MetricNetRevenue,
+		Group:            GroupAmount,
 		Name:             "净营业额",
 		Type:             "calc",
 		Format:           "money",
@@ -192,6 +293,7 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 	},
 	MetricRevenue: {
 		Key:              MetricRevenue,
+		Group:            GroupAmount,
 		Name:             "营业额",
 		Type:             "sum",
 		Format:           "money",
@@ -207,6 +309,7 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 	},
 	MetricTargetRate: {
 		Key:              MetricTargetRate,
+		Group:            GroupAmount,
 		Name:             "目标达成率",
 		Type:             "calc",
 		Format:           "percent",
@@ -222,6 +325,7 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 	},
 	MetricRefundAmount: {
 		Key:              MetricRefundAmount,
+		Group:            GroupAmount,
 		Name:             "退款金额",
 		Type:             "sum",
 		Format:           "money",
@@ -237,6 +341,7 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 	},
 	MetricNetRefundRate: {
 		Key:              MetricNetRefundRate,
+		Group:            GroupAmount,
 		Name:             "净退款率",
 		Type:             "ratio",
 		Format:           "percent",
@@ -252,6 +357,7 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 	},
 	MetricRefundOrders: {
 		Key:              MetricRefundOrders,
+		Group:            GroupAmount,
 		Name:             "退款单数",
 		Type:             "sum",
 		Format:           "int",
@@ -267,6 +373,7 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 	},
 	MetricServiceFee: {
 		Key:              MetricServiceFee,
+		Group:            GroupAmount,
 		Name:             "平台服务费",
 		Type:             "calc",
 		Format:           "money",
@@ -282,6 +389,7 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 	},
 	MetricGrossProfit: {
 		Key:              MetricGrossProfit,
+		Group:            GroupAmount,
 		Name:             "毛利",
 		Type:             "calc",
 		Format:           "money",
@@ -297,6 +405,7 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 	},
 	MetricDrawRepurchaseRate: {
 		Key:              MetricDrawRepurchaseRate,
+		Group:            GroupAmount,
 		Name:             "抽赏复购订单占比",
 		Type:             "ratio",
 		Format:           "percent",
@@ -312,6 +421,7 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 	},
 	MetricGapAttr: {
 		Key:              MetricGapAttr,
+		Group:            GroupAmount,
 		Name:             "缺口归因",
 		Type:             "calc",
 		Format:           "money",
@@ -325,6 +435,252 @@ var MetricDefs = map[MetricKey]MetricDefinition{
 		Source:           "月度目标 × 订单表 × 退款流水",
 		Note:             "正数=缺口，负数=超额；三因素相加严格等于缺口",
 	},
+
+	// ---- Group 2: freight (运费) ----
+	MetricFreightIncome: {
+		Key:              MetricFreightIncome,
+		Group:            GroupFreight,
+		Name:             "运费收入",
+		Type:             "sum",
+		Format:           "money",
+		Direction:        "positive",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimChannel, DimModule, DimCategory},
+		Formula:          "所选周期内支付订单买家支付的运费合计（按商品实付占比分摊到维度行）",
+		Cycle:            "查询时间区间累计",
+		Source:           "订单运费明细（fact_orders.shipping_fee）",
+		Note:             "按渠道 / 模块 / 品类拆解，包邮店铺该项为 0",
+	},
+	MetricFreightRefund: {
+		Key:              MetricFreightRefund,
+		Group:            GroupFreight,
+		Name:             "运费退款",
+		Type:             "sum",
+		Format:           "money",
+		Direction:        "reverse",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimChannel, DimModule, DimCategory},
+		Formula:          "所选周期内随商品退款一并退回买家的运费合计",
+		Cycle:            "查询时间区间累计",
+		Source:           "退款流水运费部分（fact_refunds.refund_freight_amount）",
+		Note:             "按退款完成日归期；按渠道 / 模块 / 品类拆解",
+	},
+	MetricFreightCost: {
+		Key:              MetricFreightCost,
+		Group:            GroupFreight,
+		Name:             "运费成本",
+		Type:             "calc",
+		Format:           "money",
+		Direction:        "reverse",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: false,
+		AllowedDims:      []string{DimChannel, DimCategory},
+		Formula:          "优先取月度真实物流账单运费成本；未录入账单时按正向发货包裹数 × 正向单价 + 小红书退单笔数 × 逆向单价估算",
+		Cycle:            "查询时间区间累计",
+		Source:           "物流账单 / 发货包裹数与退单费率估算",
+		Note:             "未配置真实账单且未设置估算费率时返回 null（reason=no_freight_rate）；按渠道 / 品类拆解",
+	},
+	MetricTotalNetRevenue: {
+		Key:              MetricTotalNetRevenue,
+		Group:            GroupFreight,
+		Name:             "综合净营业额",
+		Type:             "calc",
+		Format:           "money",
+		Direction:        "positive",
+		Core:             true,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "净营业额 + 运费收入 − 运费退款；含运费的完整营收",
+		Cycle:            "查询时间区间累计",
+		Source:           "订单 + 退款 + 运费明细派生",
+		Note:             "商品口径净营业额 + 运费收支；不含物流成本项",
+	},
+
+	// ---- Group 3: trade (交易与用户) ----
+	MetricPaidOrders: {
+		Key:              MetricPaidOrders,
+		Group:            GroupTrade,
+		Name:             "支付订单数",
+		Type:             "sum",
+		Format:           "int",
+		Direction:        "positive",
+		Core:             true,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "所选周期内支付成功的去重订单笔数（含后续全额退款）",
+		Cycle:            "查询时间区间累计",
+		Source:           "支付成功订单流水",
+		Note:             "未扣全额退款单，为毛口径；归期与营收基准日一致",
+	},
+	MetricTotalOrders: {
+		Key:              MetricTotalOrders,
+		Group:            GroupTrade,
+		Name:             "提交订单数",
+		Type:             "sum",
+		Format:           "int",
+		Direction:        "positive",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: false,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "所选周期内提交成功的订单笔数（含未支付 / 已取消订单）",
+		Cycle:            "按下单日（order_time）归期 · 查询区间累计",
+		Source:           "订单提交记录",
+		Note:             "严格按下单日归期，用于计算支付转化率分母",
+	},
+	MetricAttachRate: {
+		Key:              MetricAttachRate,
+		Group:            GroupTrade,
+		Name:             "连带率",
+		Type:             "ratio",
+		Format:           "decimal",
+		Direction:        "positive",
+		Core:             true,
+		Additive:         false,
+		SupportsProducts: false,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "净售出商品件数（售出件数 − 退货件数）÷ 支付订单数",
+		Cycle:            "查询时间区间计算",
+		Source:           "订单商品明细 + 退款商品明细",
+		Note:             "件/单；分母为 0 时返回 null；比率不可跨维度相加",
+	},
+	MetricAvgOrderValue: {
+		Key:              MetricAvgOrderValue,
+		Group:            GroupTrade,
+		Name:             "客单价",
+		Type:             "ratio",
+		Format:           "money",
+		Direction:        "neutral",
+		Core:             false,
+		Additive:         false,
+		SupportsProducts: false,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "营业额 ÷ 支付订单数；比率指标，不可跨维度相加",
+		Cycle:            "查询时间区间计算",
+		Source:           "订单维度派生",
+		Note:             "与缺口归因客单价同口径（未扣退款），高低受商品结构影响",
+	},
+	MetricRepurchaseRate: {
+		Key:              MetricRepurchaseRate,
+		Group:            GroupTrade,
+		Name:             "订单复购占比",
+		Type:             "ratio",
+		Format:           "percent",
+		Direction:        "positive",
+		Core:             false,
+		Additive:         false,
+		SupportsProducts: false,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "全模块复购支付订单数 ÷ 具备买家身份的支付订单数",
+		Cycle:            "查询时间区间计算",
+		Source:           "用户历史订单派生（需 buyer_key）",
+		Note:             "订单维度占比；小红书开放平台不返回买家 ID，纯小红书渠道返回 null（reason=no_buyer_identity）",
+	},
+	MetricUnitsSold: {
+		Key:              MetricUnitsSold,
+		Group:            GroupTrade,
+		Name:             "售出商品数",
+		Type:             "sum",
+		Format:           "int",
+		Direction:        "positive",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "所选周期内成交订单中包含的商品总件数（gross，未扣退货）",
+		Cycle:            "查询时间区间累计",
+		Source:           "订单商品明细",
+		Note:             "gross 件数口径；连带率分子已扣减退货件数",
+	},
+
+	// ---- Group 4: fulfill (履约与库存) ----
+	MetricShippedOrders: {
+		Key:              MetricShippedOrders,
+		Group:            GroupFulfill,
+		Name:             "发货订单",
+		Type:             "sum",
+		Format:           "int",
+		Direction:        "positive",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: false,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "所选周期内已发货的去重订单笔数",
+		Cycle:            "按发货日（delivery_time）归期 · 查询区间累计",
+		Source:           "订单发货流水",
+		Note:             "严格按发货事件日归期，与仓储日发货统计一致",
+	},
+	MetricShippingPackages: {
+		Key:              MetricShippingPackages,
+		Group:            GroupFulfill,
+		Name:             "发货包裹数",
+		Type:             "sum",
+		Format:           "int",
+		Direction:        "positive",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: false,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "所选周期内发出的物流包裹个数（一单拆多包按实际包裹数计，未拆包默认 1）",
+		Cycle:            "按发货日（delivery_time）归期 · 查询区间累计",
+		Source:           "订单拆包明细（simpleDeliveryPackageList / package_count）",
+		Note:             "严格按发货事件日归期，避免多商品行重复累加",
+	},
+	MetricConfirmedOrders: {
+		Key:              MetricConfirmedOrders,
+		Group:            GroupFulfill,
+		Name:             "确认收货订单",
+		Type:             "sum",
+		Format:           "int",
+		Direction:        "positive",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: false,
+		AllowedDims:      []string{DimChannel, DimIP, DimCategory, DimModule},
+		Formula:          "所选周期内买家已确认收货 / 交易完成的去重订单笔数",
+		Cycle:            "按确认收货日（confirm_time）归期 · 查询区间累计",
+		Source:           "订单状态流水",
+		Note:             "严格按确认收货事件日归期",
+	},
+	MetricInventory: {
+		Key:              MetricInventory,
+		Group:            GroupFulfill,
+		Name:             "库存件数",
+		Type:             "stock",
+		Format:           "int",
+		Direction:        "range",
+		Core:             true,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimIP, DimCategory},
+		Formula:          "所选周期最后一天（或最近可用快照日）的在库商品件数（时点存量，非累计）",
+		Cycle:            "期末时点快照",
+		Source:           "库存日终快照（商品 3.0 SKU 库存）",
+		Note:             "非越低越好：过低断货风险、过高占资金；仅按 IP / 品类拆解",
+	},
+	MetricInventoryAmount: {
+		Key:              MetricInventoryAmount,
+		Group:            GroupFulfill,
+		Name:             "库存金额",
+		Type:             "stockAmt",
+		Format:           "money",
+		Direction:        "range",
+		Core:             false,
+		Additive:         true,
+		SupportsProducts: true,
+		AllowedDims:      []string{DimIP, DimCategory},
+		Formula:          "期末在库件数 × SKU 单位成本（sku_dim_mappings.unit_cost）",
+		Cycle:            "期末时点快照",
+		Source:           "库存日终快照 + SKU 成本映射",
+		Note:             "反映库存资金占用；若在库 SKU 存在缺失单位成本则返回 null 并标记 pending_definition=true",
+	},
 }
 
 // IsValidMetric checks whether key is one of the 10 supported revenue & after-sales metrics.
@@ -333,11 +689,18 @@ func IsValidMetric(key MetricKey) bool {
 	return ok
 }
 
+// FreightCostRate defines configurable estimated logistics unit rates for a channel.
+type FreightCostRate struct {
+	ForwardPerPackage decimal.Decimal `json:"forward_per_package" swaggertype:"string"`
+	ReversePerRefund  decimal.Decimal `json:"reverse_per_refund" swaggertype:"string"`
+}
+
 // EngineConfig configures revenue aggregation and DWS building rules.
 type EngineConfig struct {
 	RevenueTimeBasis string                     // "paid_time" (default) or "order_time"
 	ServiceFeeRates  map[string]decimal.Decimal // per-channel fee rate overrides
 	DefaultFeeRate   decimal.Decimal            // fallback fee rate for third-party channels (default 0.06)
+	FreightCostRates map[string]FreightCostRate // per-channel estimated freight cost rates
 	Location         *time.Location             // defaults to Asia/Shanghai
 }
 
@@ -398,6 +761,7 @@ type Filter struct {
 	Modules      []string `json:"modules,omitempty"`
 	IPs          []string `json:"ips,omitempty"`
 	Categories   []string `json:"categories,omitempty"`
+	Groups       []string `json:"groups,omitempty"`     // optional metric group filter: amount | freight | trade | fulfill | all
 	CleanMode    bool     `json:"clean_mode,omitempty"` // V9.6: exclude presale lines and open official-draw batches without changing module selection
 }
 
@@ -415,6 +779,7 @@ type ResolvedFilter struct {
 	Modules      []string
 	IPs          []string
 	Categories   []string
+	Groups       []string
 	CleanMode    bool
 }
 
@@ -813,9 +1178,11 @@ type DwsRow struct {
 	RepurchaseOrders   int
 	UnitsSold          int
 	Revenue            decimal.Decimal
+	FreightIncome      decimal.Decimal
 	RefundOrders       int
 	RefundUnits        int
 	RefundAmount       decimal.Decimal
+	FreightRefund      decimal.Decimal
 	GrossProfit        *decimal.Decimal
 	ServiceFeeEst      decimal.Decimal
 }
@@ -835,6 +1202,7 @@ type FactOrderSnapshot struct {
 	OrderTime        time.Time
 	PayTime          *time.Time
 	GoodsAmount      decimal.Decimal
+	ShippingFee      decimal.Decimal
 	IsPaid           bool
 	IsConfirmed      bool
 	IsMixedOrder     bool
@@ -858,19 +1226,20 @@ type FactOrderItemSnapshot struct {
 
 // FactRefundSnapshot holds refund header + lines + parent order metadata needed to build dws_revenue_daily.
 type FactRefundSnapshot struct {
-	Channel           string
-	ExtRefundID       string
-	ExtOrderID        string
-	Module            string // joined from parent fact_orders.module
-	Stage             string
-	IsRefunded        bool
-	IsMixedOrder      bool
-	DrawKind          string
-	BatchCompletedAt  *time.Time
-	RefundFinishTime  *time.Time
-	ExtUpdatedAt      time.Time
-	RefundGoodsAmount decimal.Decimal
-	Items             []FactRefundItemSnapshot
+	Channel             string
+	ExtRefundID         string
+	ExtOrderID          string
+	Module              string // joined from parent fact_orders.module
+	Stage               string
+	IsRefunded          bool
+	IsMixedOrder        bool
+	DrawKind            string
+	BatchCompletedAt    *time.Time
+	RefundFinishTime    *time.Time
+	ExtUpdatedAt        time.Time
+	RefundGoodsAmount   decimal.Decimal
+	RefundFreightAmount decimal.Decimal
+	Items               []FactRefundItemSnapshot
 }
 
 type FactRefundItemSnapshot struct {
@@ -894,13 +1263,51 @@ type MonthlyTargetRow struct {
 	SyncedAt     *time.Time
 }
 
-// MonthlySettlementRow mirrors one parsed row of fact_settlement_monthly used for actual platform service fees.
+// MonthlySettlementRow mirrors one parsed row of fact_settlement_monthly used for actual platform service fees and freight costs.
 type MonthlySettlementRow struct {
-	Month            string
-	Channel          string
-	SellerID         string
-	BillStatus       string
-	ServiceFeeActual *decimal.Decimal
+	Month             string
+	Channel           string
+	SellerID          string
+	BillStatus        string
+	ServiceFeeActual  *decimal.Decimal
+	FreightCostActual *decimal.Decimal
+}
+
+// EventOrderStats holds exact deduplicated order & fulfillment counts grouped by event date or dimension.
+type EventOrderStats struct {
+	TotalOrders           int
+	PaidOrders            int
+	ShippedOrders         int
+	ShippingPackages      int
+	ConfirmedOrders       int
+	BuyerPaidOrders       int
+	BuyerRepurchaseOrders int
+	XhsRefundOrders       int
+}
+
+// InventoryQuery specifies filter criteria for reading point-in-time inventory snapshots.
+type InventoryQuery struct {
+	StartDate  string
+	EndDate    string
+	Channels   []string
+	IPs        []string
+	Categories []string
+	LatestOnly bool // true -> latest snapshot_date <= EndDate per (channel, seller_id); false -> all dates in [StartDate, EndDate]
+}
+
+// InventorySnapshotRow mirrors one SKU inventory row joined with latest sku_dim_mappings dimensions/costs.
+type InventorySnapshotRow struct {
+	SnapshotDate string
+	Channel      string
+	SellerID     string
+	ExtItemID    string
+	ExtSkuCode   string
+	ProductName  string
+	IP           string
+	Category     string
+	StockQty     int
+	Buyable      bool
+	UnitCost     *decimal.Decimal
 }
 
 // RefundAnalysisFactRow represents one filtered refund record (or filtered item slice) for refund-analysis.
@@ -972,6 +1379,8 @@ type Repository interface {
 	CountRefundOrders(ctx context.Context, q CountQuery) (map[string]int, error)
 	CountDrawOrders(ctx context.Context, q CountQuery) (map[string]DrawOrderCount, error)
 	CountPresaleOrders(ctx context.Context, q CountQuery) (PresaleOrderCount, error)
+	CountEventOrders(ctx context.Context, q CountQuery) (map[string]EventOrderStats, error)
+	ListInventorySnapshots(ctx context.Context, q InventoryQuery) ([]InventorySnapshotRow, error)
 	ListRefundAnalysisRows(ctx context.Context, q DwsQuery) ([]RefundAnalysisFactRow, error)
 	ListMonthlyTargets(ctx context.Context, fromMonth, toMonth string, channels []string) ([]MonthlyTargetRow, error)
 	ListMonthlySettlements(ctx context.Context, fromMonth, toMonth string, channels []string) ([]MonthlySettlementRow, error)

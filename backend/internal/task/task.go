@@ -41,6 +41,12 @@ func Sync() error {
 		}
 		_, err := RunXHSProductCatalogSync(conf.Flag.SyncSeller)
 		return err
+	case "xhs_inventory":
+		if !conf.App.XHSEnabled {
+			return fmt.Errorf("xhs_inventory sync requested but xhs.enabled is false")
+		}
+		_, err := RunXHSInventorySnapshotSync(conf.Flag.SyncSeller)
+		return err
 	case "xhs_settlement":
 		if !conf.App.XHSEnabled {
 			return fmt.Errorf("xhs_settlement sync requested but xhs.enabled is false")
@@ -68,7 +74,7 @@ func Sync() error {
 		}
 		return firstErr
 	default:
-		return fmt.Errorf("unknown -sync-target %q (want all | rate | xhs | private_site | dws | replay | xhs_product | xhs_settlement | xhs_cps)", target)
+		return fmt.Errorf("unknown -sync-target %q (want all | rate | xhs | private_site | dws | replay | xhs_product | xhs_inventory | xhs_settlement | xhs_cps)", target)
 	}
 }
 
@@ -85,6 +91,8 @@ func Setup() {
 		if conf.App.XHSProductSyncEnabled {
 			// Daily product catalog + category enrichment at 03:10 local time.
 			schedule.AddFunc("0 10 3 * * ?", XHSProductCatalogSync)
+			// Daily end-of-day inventory snapshot at 23:50 local time.
+			schedule.AddFunc("0 50 23 * * ?", XHSInventorySnapshotSync)
 		}
 		if conf.App.XHSSettlementSyncEnabled {
 			// Monthly settlement bill sync on days 2..5 at 04:10 local time.

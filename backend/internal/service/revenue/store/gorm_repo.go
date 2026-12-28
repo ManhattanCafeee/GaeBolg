@@ -269,6 +269,7 @@ func (r *GormRepository) LoadOrdersForDates(ctx context.Context, channel string,
 			OrderTime:        o.OrderTime,
 			PayTime:          o.PayTime,
 			GoodsAmount:      o.GoodsAmount,
+			ShippingFee:      o.ShippingFee,
 			IsPaid:           o.IsPaid,
 			IsConfirmed:      o.IsConfirmed,
 			IsMixedOrder:     o.IsMixedOrder,
@@ -424,19 +425,20 @@ func (r *GormRepository) LoadRefundsForDates(ctx context.Context, channel string
 			}
 		}
 		out = append(out, revenue.FactRefundSnapshot{
-			Channel:           rf.Channel,
-			ExtRefundID:       rf.ExtRefundID,
-			ExtOrderID:        rf.ExtOrderID,
-			Module:            meta.Module,
-			Stage:             rf.Stage,
-			IsRefunded:        rf.IsRefunded,
-			IsMixedOrder:      meta.IsMixedOrder,
-			DrawKind:          meta.DrawKind,
-			BatchCompletedAt:  meta.BatchCompletedAt,
-			RefundFinishTime:  rf.RefundFinishTime,
-			ExtUpdatedAt:      rf.ExtUpdatedAt,
-			RefundGoodsAmount: rf.RefundGoodsAmount,
-			Items:             rItems,
+			Channel:             rf.Channel,
+			ExtRefundID:         rf.ExtRefundID,
+			ExtOrderID:          rf.ExtOrderID,
+			Module:              meta.Module,
+			Stage:               rf.Stage,
+			IsRefunded:          rf.IsRefunded,
+			IsMixedOrder:        meta.IsMixedOrder,
+			DrawKind:            meta.DrawKind,
+			BatchCompletedAt:    meta.BatchCompletedAt,
+			RefundFinishTime:    rf.RefundFinishTime,
+			ExtUpdatedAt:        rf.ExtUpdatedAt,
+			RefundGoodsAmount:   rf.RefundGoodsAmount,
+			RefundFreightAmount: rf.RefundFreightAmount,
+			Items:               rItems,
 		})
 	}
 	return out, nil
@@ -492,9 +494,11 @@ func (r *GormRepository) ReplaceDwsForDates(ctx context.Context, channel string,
 				RepurchaseOrders:   row.RepurchaseOrders,
 				UnitsSold:          row.UnitsSold,
 				Revenue:            row.Revenue,
+				FreightIncome:      row.FreightIncome,
 				RefundOrders:       row.RefundOrders,
 				RefundUnits:        row.RefundUnits,
 				RefundAmount:       row.RefundAmount,
+				FreightRefund:      row.FreightRefund,
 				GrossProfit:        row.GrossProfit,
 				ServiceFeeEst:      row.ServiceFeeEst,
 			})
@@ -528,9 +532,11 @@ func toDwsRows(rows []db.DwsRevenueDaily) []revenue.DwsRow {
 			RepurchaseOrders:   row.RepurchaseOrders,
 			UnitsSold:          row.UnitsSold,
 			Revenue:            row.Revenue,
+			FreightIncome:      row.FreightIncome,
 			RefundOrders:       row.RefundOrders,
 			RefundUnits:        row.RefundUnits,
 			RefundAmount:       row.RefundAmount,
+			FreightRefund:      row.FreightRefund,
 			GrossProfit:        row.GrossProfit,
 			ServiceFeeEst:      row.ServiceFeeEst,
 		})
@@ -1083,11 +1089,12 @@ func (r *GormRepository) ListMonthlySettlements(ctx context.Context, fromMonth, 
 	out := make([]revenue.MonthlySettlementRow, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, revenue.MonthlySettlementRow{
-			Month:            row.Month,
-			Channel:          row.Channel,
-			SellerID:         row.SellerID,
-			BillStatus:       string(row.BillStatus),
-			ServiceFeeActual: row.ServiceFeeActual,
+			Month:             row.Month,
+			Channel:           row.Channel,
+			SellerID:          row.SellerID,
+			BillStatus:        string(row.BillStatus),
+			ServiceFeeActual:  row.ServiceFeeActual,
+			FreightCostActual: row.FreightCostActual,
 		})
 	}
 	// Synthesize pending placeholders for active sellers missing a row in a month that has other seller rows.

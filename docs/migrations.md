@@ -13,6 +13,7 @@ The templated schema is fully managed by GORM AutoMigrate (`go run main.go -migr
 | 3 | `permissions`, `roles`, `sys_users`, `system_configs`, `ip_bans` | UPDATE | English-ification data migration (2026-08-27) |
 | 4 | `dws_revenue_daily`, `fact_orders` | ADD / INDEX | `dws_revenue_daily.repurchase_orders`, `fact_orders.idx_buyer_draw` (M5 draw repurchase) |
 | 5 | `dws_revenue_daily` | ADD / REBUILD UK / INDEX | V9.6 grain columns (`is_presale`, `is_mixed`, `draw_kind`, `profit_date`, `confirmed_orders`, `pre_paid_orders`, `pre_confirmed_orders`), drop & recreate `uk_dws_daily`, add `idx_profit_date` |
+| 6 | `fact_orders`, `dws_revenue_daily`, `fact_settlement_monthly`, `fact_inventory_daily` | ADD / INDEX / CREATE | Stages 2–4 freight/trade/fulfillment columns (`package_count`, `is_buyer_repurchase`, `idx_delivery_time`, `idx_confirm_time`, `freight_income`, `freight_refund`, `freight_cost_actual`) and `fact_inventory_daily` table |
 
 ---
 
@@ -76,6 +77,23 @@ CREATE INDEX idx_buyer_draw ON fact_orders (channel, buyer_key, is_paid);
   ```bash
   cd backend
   go run main.go -sync -sync-target replay -sync-channel all
+  go run main.go -sync -sync-target dws -sync-channel all -sync-from <YYYY-MM-DD> -sync-to <YYYY-MM-DD>
+  ```
+
+---
+
+## 6. Stages 2–4 — Freight, Trade, Fulfillment & Daily Inventory Snapshots
+
+- **Go change**:
+  - `FactOrder` adds `PackageCount int`, `IsBuyerRepurchase bool`, `idx_delivery_time`, `idx_confirm_time`.
+  - `DwsRevenueDaily` adds `FreightIncome` and `FreightRefund` (`decimal(14,2)`).
+  - `FactSettlementMonthly` adds nullable `FreightCostActual *decimal.Decimal`.
+  - New table `fact_inventory_daily` (`FactInventoryDaily`, total 25 AutoMigrate models) stores point-in-time SKU stock snapshots (`uk_inv_daily`).
+- **Data risk**: none. All columns/indexes/table are additive and handled by AutoMigrate (Section 6 of `docs/migrations.sql` provides idempotent SQL for DBA-managed deployments). After upgrading, replay raw orders to backfill `package_count`, capture today's inventory snapshot, and rebuild DWS:
+  ```bash
+  cd backend
+  go run main.go -sync -sync-target replay -sync-channel xhs
+  go run main.go -sync -sync-target xhs_inventory
   go run main.go -sync -sync-target dws -sync-channel all -sync-from <YYYY-MM-DD> -sync-to <YYYY-MM-DD>
   ```
 

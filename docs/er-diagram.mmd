@@ -187,7 +187,9 @@ erDiagram
         tinyint is_mixed_order "Contains spot + presale lines"
         varchar stage "Receipt stage: before/after"
         varchar buyer_key "Hashed buyer key; IDX(channel,buyer_key,is_paid)"
+        int package_count "Split shipping package count"
         tinyint is_repurchase "Draw-module repurchase flag"
+        tinyint is_buyer_repurchase "All-module buyer repurchase flag"
         varchar draw_kind "official | self_made"
         varchar draw_batch_id "Draw batch/pool ID"
         datetime batch_completed_at "Official draw full-batch completion time"
@@ -257,7 +259,25 @@ erDiagram
         decimal commission_actual "Actual KOL commission (14,2)"
         decimal goods_amount_actual "Bill goods amount (14,2)"
         decimal refund_amount_actual "Bill refund amount (14,2)"
+        decimal freight_cost_actual "Actual monthly freight cost (14,2)"
         int row_count "Parsed bill rows"
+    }
+
+    FACT_INVENTORY_DAILY {
+        uint id PK "ID"
+        varchar snapshot_date "YYYY-MM-DD; UK(snapshot_date,channel,seller_id,ext_item_id,ext_sku_code)"
+        varchar channel "Channel; UK"
+        varchar seller_id "Seller ID; UK"
+        varchar ext_item_id "External item ID; UK"
+        varchar ext_sku_code "External SKU code; UK"
+        varchar product_name "Product display name"
+        varchar ip "Business IP"
+        varchar category "Business category"
+        int stock_qty "Available stock quantity"
+        tinyint buyable "Whether SKU is buyable"
+        decimal unit_cost_snapshot "Nullable unit cost snapshot (12,2)"
+        varchar source "xhs_product_30 | manual"
+        datetime synced_at "Snapshot capture time"
     }
 
     FACT_ORDER_CPS {
@@ -297,6 +317,8 @@ erDiagram
         decimal refund_amount "Refund goods amount (14,2)"
         decimal gross_profit "Nullable gross profit (14,2; NULL for presale)"
         decimal service_fee_est "Estimated fee (14,2)"
+        decimal freight_income "Allocated shipping fee income (14,2)"
+        decimal freight_refund "Allocated shipping fee refund (14,2)"
     }
 
     %% ==============================
@@ -313,6 +335,7 @@ erDiagram
     CHANNEL_APP ||--o{ FACT_ORDER : "Ingested orders"
     CHANNEL_APP ||--o{ FACT_REFUND : "Ingested refunds"
     CHANNEL_APP ||--o{ FACT_SETTLEMENT_MONTHLY : "Monthly settlement bills"
+    CHANNEL_APP ||--o{ FACT_INVENTORY_DAILY : "Daily SKU stock snapshots"
     FACT_ORDER ||--o{ FACT_ORDER_ITEM : "Order SKU lines"
     FACT_ORDER ||--o{ FACT_ORDER_CPS : "KOL CPS settlements"
     FACT_REFUND ||--o{ FACT_REFUND_ITEM : "Refund SKU lines"

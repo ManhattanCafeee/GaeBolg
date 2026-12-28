@@ -186,6 +186,7 @@ type SyncOrderOut struct {
 	LogisticsMode            string             `json:"logistics_mode,omitempty"`
 	PlanInfoName             string             `json:"plan_info_name,omitempty"`
 	IsUnpack                 bool               `json:"is_unpack"`
+	PackageCount             int                `json:"package_count"`
 	ReceiverCountry          string             `json:"receiver_country,omitempty"`
 	ReceiverProvince         string             `json:"receiver_province,omitempty"`
 	ReceiverCity             string             `json:"receiver_city,omitempty"`
@@ -200,6 +201,7 @@ type SyncOrderOut struct {
 	Stage                    string             `json:"stage"`
 	BuyerKey                 string             `json:"buyer_key,omitempty"`
 	IsRepurchase             bool               `json:"is_repurchase"`
+	IsBuyerRepurchase        bool               `json:"is_buyer_repurchase"`
 	DrawKind                 string             `json:"draw_kind,omitempty"`
 	DrawBatchID              string             `json:"draw_batch_id,omitempty"`
 	BatchCompletedAt         *time.Time         `json:"batch_completed_at,omitempty"`

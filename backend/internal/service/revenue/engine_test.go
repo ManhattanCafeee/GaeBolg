@@ -18,6 +18,8 @@ type memRepo struct {
 	refCounts    func(q CountQuery) map[string]int
 	drawCounts   func(q CountQuery) map[string]DrawOrderCount
 	presaleCount func(q CountQuery) PresaleOrderCount
+	eventCounts  func(q CountQuery) map[string]EventOrderStats
+	inventories  []InventorySnapshotRow
 	refundFacts  []RefundAnalysisFactRow
 	targets      []MonthlyTargetRow
 	settlements  []MonthlySettlementRow
@@ -162,6 +164,80 @@ func (m *memRepo) CountPresaleOrders(ctx context.Context, q CountQuery) (Presale
 		res.ConfirmedOrders += r.PreConfirmedOrders
 	}
 	return res, nil
+}
+
+func (m *memRepo) CountEventOrders(ctx context.Context, q CountQuery) (map[string]EventOrderStats, error) {
+	if m.eventCounts != nil {
+		return m.eventCounts(q), nil
+	}
+	rows, _ := m.ListDwsRows(ctx, DwsQuery{
+		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
+		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+		CleanMode: q.CleanMode,
+	})
+	out := make(map[string]EventOrderStats)
+	for _, r := range rows {
+		if r.BizDate < q.StartDate || r.BizDate > q.EndDate {
+			continue
+		}
+		k := groupKeyOf(r, q.GroupBy)
+		st := out[k]
+		st.TotalOrders += r.PaidOrders
+		st.PaidOrders += r.PaidOrders
+		st.ShippedOrders += r.ConfirmedOrders
+		st.ShippingPackages += r.ConfirmedOrders
+		st.ConfirmedOrders += r.ConfirmedOrders
+		if r.Channel == ChannelXHS {
+			st.XhsRefundOrders += r.RefundOrders
+		}
+		out[k] = st
+	}
+	return out, nil
+}
+
+func (m *memRepo) ListInventorySnapshots(_ context.Context, q InventoryQuery) ([]InventorySnapshotRow, error) {
+	var filtered []InventorySnapshotRow
+	for _, row := range m.inventories {
+		if len(q.Channels) > 0 && !containsString(q.Channels, row.Channel) {
+			continue
+		}
+		if len(q.IPs) > 0 && !containsString(q.IPs, row.IP) {
+			continue
+		}
+		if len(q.Categories) > 0 && !containsString(q.Categories, row.Category) {
+			continue
+		}
+		if q.LatestOnly {
+			if q.EndDate != "" && row.SnapshotDate > q.EndDate {
+				continue
+			}
+		} else {
+			if q.StartDate != "" && row.SnapshotDate < q.StartDate {
+				continue
+			}
+			if q.EndDate != "" && row.SnapshotDate > q.EndDate {
+				continue
+			}
+		}
+		filtered = append(filtered, row)
+	}
+	if !q.LatestOnly || len(filtered) == 0 {
+		return filtered, nil
+	}
+	maxDateByKey := make(map[string]string)
+	for _, r := range filtered {
+		k := r.Channel + "|" + r.SellerID
+		if r.SnapshotDate > maxDateByKey[k] {
+			maxDateByKey[k] = r.SnapshotDate
+		}
+	}
+	var out []InventorySnapshotRow
+	for _, r := range filtered {
+		if r.SnapshotDate == maxDateByKey[r.Channel+"|"+r.SellerID] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 func groupKeyOf(r DwsRow, groupBy string) string {
@@ -344,8 +420,8 @@ func TestEngine_Summary_All10MetricsAndEdgeCases(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Summary failed: %v", err)
 	}
-	if len(out.Metrics) != 10 {
-		t.Fatalf("expected 10 metrics, got %d", len(out.Metrics))
+	if len(out.Metrics) != len(AllMetricKeys) {
+		t.Fatalf("expected %d metrics, got %d", len(AllMetricKeys), len(out.Metrics))
 	}
 
 	// 1. netRevenue + target_rate_hint

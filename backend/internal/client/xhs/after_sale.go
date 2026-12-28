@@ -107,6 +107,11 @@ func (f *FlexBool) UnmarshalJSON(data []byte) error {
 			*f = false
 			return nil
 		}
+		// Xiaohongshu encodes boolean flags as integers; -1 is the unset/not-applicable sentinel.
+		if v, err := strconv.ParseFloat(raw, 64); err == nil {
+			*f = v > 0
+			return nil
+		}
 		return fmt.Errorf("FlexBool parse %s: invalid boolean", raw)
 	}
 	return nil

@@ -126,8 +126,10 @@ type dwsBucketAcc struct {
 	refundOrdIDs       map[string]struct{}
 	unitsSold          int
 	revenue            decimal.Decimal
+	freightIncome      decimal.Decimal
 	refundUnits        int
 	refundAmount       decimal.Decimal
+	freightRefund      decimal.Decimal
 	netCOGS            decimal.Decimal
 	hasActivity        bool
 	allCostKnown       bool
@@ -257,6 +259,7 @@ func BuildDwsRows(
 				}
 			}
 			acc.revenue = acc.revenue.Add(o.GoodsAmount.Round(2))
+			acc.freightIncome = acc.freightIncome.Add(o.ShippingFee.Round(2))
 			acc.hasActivity = true
 			acc.allCostKnown = false
 			continue
@@ -280,6 +283,7 @@ func BuildDwsRows(
 			qtys[i] = it.Quantity
 		}
 		allocs := allocateAmount(o.GoodsAmount.Round(2), weights, qtys)
+		freightAllocs := allocateAmount(o.ShippingFee.Round(2), weights, qtys)
 
 		for i, it := range o.Items {
 			prodKey, prodName := resolveProductIdentity(it.ExtItemID, it.ExtSkuCode, it.ProductName)
@@ -319,6 +323,7 @@ func BuildDwsRows(
 			}
 			acc.unitsSold += it.Quantity
 			acc.revenue = acc.revenue.Add(allocs[i])
+			acc.freightIncome = acc.freightIncome.Add(freightAllocs[i])
 			acc.hasActivity = true
 
 			if it.IsPresale {
@@ -385,6 +390,7 @@ func BuildDwsRows(
 				acc.refundOrdIDs[orderKey] = struct{}{}
 			}
 			acc.refundAmount = acc.refundAmount.Add(r.RefundGoodsAmount.Round(2))
+			acc.freightRefund = acc.freightRefund.Add(r.RefundFreightAmount.Round(2))
 			acc.hasActivity = true
 			acc.allCostKnown = false
 			continue
@@ -407,6 +413,7 @@ func BuildDwsRows(
 			qtys[i] = it.RefundedQty
 		}
 		allocs := allocateAmount(r.RefundGoodsAmount.Round(2), weights, qtys)
+		freightRefundAllocs := allocateAmount(r.RefundFreightAmount.Round(2), weights, qtys)
 
 		for i, it := range r.Items {
 			prodKey, prodName := resolveProductIdentity(it.ExtItemID, it.ExtSkuCode, it.ProductName)
@@ -430,6 +437,7 @@ func BuildDwsRows(
 			}
 			acc.refundUnits += it.RefundedQty
 			acc.refundAmount = acc.refundAmount.Add(allocs[i])
+			acc.freightRefund = acc.freightRefund.Add(freightRefundAllocs[i])
 			acc.hasActivity = true
 
 			if it.IsPresale {
@@ -449,7 +457,9 @@ func BuildDwsRows(
 	out := make([]DwsRow, 0, len(buckets))
 	for _, acc := range buckets {
 		rev := acc.revenue.Round(2)
+		fInc := acc.freightIncome.Round(2)
 		rfd := acc.refundAmount.Round(2)
+		fRfd := acc.freightRefund.Round(2)
 		netRev := rev.Sub(rfd)
 		feeRate := cfg.FeeRateForChannel(acc.key.Channel)
 		serviceFee := netRev.Mul(feeRate).Round(2)
@@ -480,9 +490,11 @@ func BuildDwsRows(
 			RepurchaseOrders:   len(acc.repurchaseOrdIDs),
 			UnitsSold:          acc.unitsSold,
 			Revenue:            rev,
+			FreightIncome:      fInc,
 			RefundOrders:       len(acc.refundOrdIDs),
 			RefundUnits:        acc.refundUnits,
 			RefundAmount:       rfd,
+			FreightRefund:      fRfd,
 			GrossProfit:        gp,
 			ServiceFeeEst:      serviceFee,
 		})

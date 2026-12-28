@@ -179,7 +179,7 @@ func (e *ReplayEngine) ReplayChannel(ctx context.Context, channel string, from, 
 			addDate(norm.OrderTime)
 			addTimePtr(norm.PayTime)
 			addTimePtr(norm.BatchCompletedAt)
-			if norm.BuyerKey != "" && IsDrawModule(norm.Module) {
+			if norm.BuyerKey != "" {
 				buyerSet[norm.BuyerKey] = struct{}{}
 			}
 		}

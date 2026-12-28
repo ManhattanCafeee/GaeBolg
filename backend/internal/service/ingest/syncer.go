@@ -272,13 +272,13 @@ func (s *Syncer) persistOrder(ctx context.Context, order *NormalizedOrder, dates
 	logNormalizedOrder(order)
 	recordOrderDates(dates, order)
 
-	// Recompute draw-module is_repurchase across all sibling orders of affected buyer(s) so out-of-order backfills
-	// and paid/unpaid or module flips never leave stale is_repurchase flags on newer sibling orders.
+	// Recompute buyer repurchase flags (both all-module is_buyer_repurchase and draw-module is_repurchase)
+	// across all sibling orders of affected buyer(s) so out-of-order backfills and paid/module flips stay consistent.
 	buyersToRecompute := make(map[string]struct{})
-	if order.BuyerKey != "" && IsDrawModule(order.Module) {
+	if order.BuyerKey != "" {
 		buyersToRecompute[order.BuyerKey] = struct{}{}
 	}
-	if prevOrder != nil && prevOrder.BuyerKey != "" && IsDrawModule(prevOrder.Module) {
+	if prevOrder != nil && prevOrder.BuyerKey != "" {
 		buyersToRecompute[prevOrder.BuyerKey] = struct{}{}
 	}
 	for bk := range buyersToRecompute {

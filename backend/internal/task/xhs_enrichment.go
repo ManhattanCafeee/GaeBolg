@@ -35,6 +35,16 @@ func XHSProductCatalogSync() {
 	}
 }
 
+// XHSInventorySnapshotSync runs end-of-day inventory snapshot capture for all active Xiaohongshu shops.
+func XHSInventorySnapshotSync() {
+	if !conf.App.XHSEnabled || !conf.App.XHSProductSyncEnabled {
+		return
+	}
+	if _, err := RunXHSInventorySnapshotSync(""); err != nil {
+		log.Errorf("[task][xhs] inventory snapshot sync error: %v", err)
+	}
+}
+
 // XHSSettlementMonthlySync runs monthly settlement bill download/parse for the previous calendar month.
 func XHSSettlementMonthlySync() {
 	if !conf.App.XHSEnabled || !conf.App.XHSSettlementSyncEnabled {
@@ -82,8 +92,17 @@ func resolveActiveXHSSellers(sellerFilter string) ([]db.ChannelApp, error) {
 	return apps, nil
 }
 
-// RunXHSProductCatalogSync synchronizes XHS product catalog + categories into sku_dim_mappings.
+// RunXHSProductCatalogSync synchronizes XHS product catalog + categories into sku_dim_mappings and today's inventory snapshot.
 func RunXHSProductCatalogSync(sellerFilter string) ([]*ingest.ProductCatalogReport, error) {
+	return runXHSProductOrInventorySync(sellerFilter, false)
+}
+
+// RunXHSInventorySnapshotSync captures today's point-in-time SKU inventory snapshot for all active XHS shops.
+func RunXHSInventorySnapshotSync(sellerFilter string) ([]*ingest.ProductCatalogReport, error) {
+	return runXHSProductOrInventorySync(sellerFilter, true)
+}
+
+func runXHSProductOrInventorySync(sellerFilter string, inventoryOnlyCheckpoint bool) ([]*ingest.ProductCatalogReport, error) {
 	rt, err := newXHSRuntime()
 	if err != nil {
 		return nil, err
@@ -106,7 +125,13 @@ func RunXHSProductCatalogSync(sellerFilter string) ([]*ingest.ProductCatalogRepo
 			}
 			continue
 		}
-		rep, serr := ingest.SyncXHSProductCatalog(ctx, rt.client, tok, app.SellerID, repo, time.Now().In(shanghaiLoc()))
+		var rep *ingest.ProductCatalogReport
+		var serr error
+		if inventoryOnlyCheckpoint {
+			rep, serr = ingest.SyncXHSInventorySnapshot(ctx, rt.client, tok, app.SellerID, repo, time.Now().In(shanghaiLoc()))
+		} else {
+			rep, serr = ingest.SyncXHSProductCatalog(ctx, rt.client, tok, app.SellerID, repo, time.Now().In(shanghaiLoc()))
+		}
 		if rep != nil {
 			reports = append(reports, rep)
 		}
@@ -270,6 +295,15 @@ func RunXHSProbe(probeType, targetID, sellerFilter string) (string, error) {
 		raw, err = r, cerr
 		if err == nil && resp != nil {
 			diag = fmt.Sprintf("seller=%s method=%s orderId=%s details=%d", sellerID, conf.App.XHSCpsDetailMethod, id, len(resp.CpsUserSettleDetails))
+		}
+	case "inventory":
+		if id == "" {
+			return "", fmt.Errorf("-xhs-probe-id (skuId) is required for inventory probe")
+		}
+		resp, r, cerr := rt.client.GetSkuStock(ctx, tok, id)
+		raw, err = r, cerr
+		if err == nil && resp != nil {
+			diag = fmt.Sprintf("seller=%s skuId=%s stock=%d", sellerID, id, resp.EffectiveStock())
 		}
 	case "raw":
 		method, params, perr := parseRawProbeSpec(id)

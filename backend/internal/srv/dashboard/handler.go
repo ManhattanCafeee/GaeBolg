@@ -357,6 +357,7 @@ func (h *dashboardHandler) parseStrictFilter(c fiber.Ctx) (revenue.Filter, error
 		Modules:      parseCSVParam(c.Query("modules")),
 		IPs:          parseCSVParam(c.Query("ips")),
 		Categories:   parseCSVParam(c.Query("categories")),
+		Groups:       parseCSVParam(c.Query("groups")),
 		CleanMode:    parseBoolParam(c.Query("clean_mode")),
 	}, nil
 }

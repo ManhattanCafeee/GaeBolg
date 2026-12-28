@@ -186,6 +186,13 @@ func NormalizePrivateSiteOrder(sellerID string, ord *private_site.Order, raw jso
 		module = PrivateModMixed
 	}
 
+	packageCount := 0
+	if ord.PackageCount != nil && int(*ord.PackageCount) >= 0 {
+		packageCount = int(*ord.PackageCount)
+	} else if deliveryTime != nil {
+		packageCount = 1
+	}
+
 	rawPayload := raw
 	if len(rawPayload) == 0 {
 		rawPayload = ord.RawJSON
@@ -208,6 +215,8 @@ func NormalizePrivateSiteOrder(sellerID string, ord *private_site.Order, raw jso
 		GoodsAmount:        goodsAmount,
 		ShippingFee:        shippingFee,
 		TotalPayAmount:     totalPay,
+		PackageCount:       packageCount,
+		IsUnpack:           packageCount > 1,
 		IsPaid:             isPaid,
 		IsConfirmed:        isConfirmed,
 		IsMixedOrder:       isMixedOrder,

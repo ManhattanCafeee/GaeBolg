@@ -170,3 +170,81 @@ SET @sql = IF(@idx_exists = 0,
   'CREATE INDEX idx_profit_date ON dws_revenue_daily (channel, profit_date, stage)',
   'SELECT 1');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+-- ------------------------------------------------------------
+-- 6. Stages 2-4 (Freight, Trade, Fulfillment & Inventory 3.0)
+--    Additive columns/indexes on fact_orders, dws_revenue_daily,
+--    fact_settlement_monthly plus fact_inventory_daily (all also
+--    handled by GORM AutoMigrate; safe & idempotent to re-run).
+-- ------------------------------------------------------------
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_orders' AND COLUMN_NAME = 'package_count');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE fact_orders ADD COLUMN package_count int NOT NULL DEFAULT 0 COMMENT ''Split shipping package count (0 when unshipped)'' AFTER express_company_code',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_orders' AND COLUMN_NAME = 'is_buyer_repurchase');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE fact_orders ADD COLUMN is_buyer_repurchase tinyint(1) NOT NULL DEFAULT 0 COMMENT ''Whether buyer has an earlier paid order in any module'' AFTER is_repurchase',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_orders' AND INDEX_NAME = 'idx_delivery_time');
+SET @sql = IF(@idx_exists = 0,
+  'CREATE INDEX idx_delivery_time ON fact_orders (channel, delivery_time)',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @idx_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_orders' AND INDEX_NAME = 'idx_confirm_time');
+SET @sql = IF(@idx_exists = 0,
+  'CREATE INDEX idx_confirm_time ON fact_orders (channel, confirm_time)',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily' AND COLUMN_NAME = 'freight_income');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE dws_revenue_daily ADD COLUMN freight_income decimal(14,2) NOT NULL DEFAULT 0.00 COMMENT ''Allocated buyer shipping fee income'' AFTER service_fee_est',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'dws_revenue_daily' AND COLUMN_NAME = 'freight_refund');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE dws_revenue_daily ADD COLUMN freight_refund decimal(14,2) NOT NULL DEFAULT 0.00 COMMENT ''Allocated refunded buyer shipping fee'' AFTER freight_income',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'fact_settlement_monthly' AND COLUMN_NAME = 'freight_cost_actual');
+SET @sql = IF(@col_exists = 0,
+  'ALTER TABLE fact_settlement_monthly ADD COLUMN freight_cost_actual decimal(14,2) DEFAULT NULL COMMENT ''Actual monthly merchant freight cost'' AFTER refund_amount_actual',
+  'SELECT 1');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+CREATE TABLE IF NOT EXISTS fact_inventory_daily (
+  id bigint unsigned NOT NULL AUTO_INCREMENT,
+  created_at datetime(3) DEFAULT NULL,
+  updated_at datetime(3) DEFAULT NULL,
+  snapshot_date varchar(10) NOT NULL COMMENT 'YYYY-MM-DD Asia/Shanghai snapshot date',
+  channel varchar(32) NOT NULL COMMENT 'Channel identifier (xhs / private_site)',
+  seller_id varchar(64) NOT NULL DEFAULT '' COMMENT 'Seller / shop identifier',
+  ext_item_id varchar(64) NOT NULL COMMENT 'External item/SPU ID',
+  ext_sku_code varchar(64) NOT NULL DEFAULT '' COMMENT 'External SKU ID/code',
+  product_name varchar(255) NOT NULL DEFAULT '' COMMENT 'Product display name',
+  ip varchar(64) NOT NULL DEFAULT '未分类' COMMENT 'Business IP at snapshot time',
+  category varchar(64) NOT NULL DEFAULT '未分类' COMMENT 'Business category at snapshot time',
+  stock_qty int NOT NULL DEFAULT 0 COMMENT 'Available sellable stock quantity',
+  buyable tinyint(1) NOT NULL DEFAULT 1 COMMENT 'Whether SKU is buyable',
+  unit_cost_snapshot decimal(12,2) DEFAULT NULL COMMENT 'Nullable unit cost snapshot',
+  source varchar(32) NOT NULL DEFAULT 'xhs_product_30' COMMENT 'Snapshot source',
+  synced_at datetime(3) NOT NULL COMMENT 'Snapshot capture timestamp',
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_inv_daily (snapshot_date, channel, seller_id, ext_item_id, ext_sku_code),
+  KEY idx_inv_date_ch (snapshot_date, channel),
+  KEY idx_inv_ip_cat (channel, ip, category)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

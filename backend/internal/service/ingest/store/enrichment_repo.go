@@ -110,6 +110,69 @@ func (r *GormRepository) UpsertCatalogSkuMapping(ctx context.Context, rec *inges
 	})
 }
 
+func (r *GormRepository) UpsertInventorySnapshot(ctx context.Context, rec *ingest.InventorySnapshotRecord) error {
+	if rec == nil || rec.SnapshotDate == "" || rec.ExtItemID == "" {
+		return nil
+	}
+	now := rec.SyncedAt
+	if now.IsZero() {
+		now = time.Now()
+	}
+	ip := strings.TrimSpace(rec.IP)
+	cat := strings.TrimSpace(rec.Category)
+	unitCost := rec.UnitCostSnapshot
+
+	// Enrich snapshot with operator-curated sku_dim_mappings dimensions and unit_cost when present.
+	var mapping db.SkuDimMapping
+	err := r.tx.WithContext(ctx).
+		Where("channel = ? AND ext_item_id = ? AND ext_sku_code = ?", rec.Channel, rec.ExtItemID, rec.ExtSkuCode).
+		First(&mapping).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) && rec.ExtSkuCode != "" {
+		err = r.tx.WithContext(ctx).
+			Where("channel = ? AND ext_item_id = ? AND ext_sku_code = ''", rec.Channel, rec.ExtItemID).
+			First(&mapping).Error
+	}
+	if err == nil {
+		if strings.TrimSpace(mapping.IP) != "" && mapping.IP != ingest.DefaultDimUnknown {
+			ip = strings.TrimSpace(mapping.IP)
+		}
+		if strings.TrimSpace(mapping.Category) != "" && mapping.Category != ingest.DefaultDimUnknown {
+			cat = strings.TrimSpace(mapping.Category)
+		}
+		if mapping.UnitCost != nil {
+			cp := *mapping.UnitCost
+			unitCost = &cp
+		}
+	}
+	if ip == "" {
+		ip = ingest.DefaultDimUnknown
+	}
+	if cat == "" {
+		cat = ingest.DefaultDimUnknown
+	}
+	source := strings.TrimSpace(rec.Source)
+	if source == "" {
+		source = "xhs_product_30"
+	}
+
+	model := &db.FactInventoryDaily{
+		SnapshotDate:     rec.SnapshotDate,
+		Channel:          rec.Channel,
+		SellerID:         rec.SellerID,
+		ExtItemID:        rec.ExtItemID,
+		ExtSkuCode:       rec.ExtSkuCode,
+		ProductName:      rec.ProductName,
+		IP:               ip,
+		Category:         cat,
+		StockQty:         rec.StockQty,
+		Buyable:          rec.Buyable,
+		UnitCostSnapshot: unitCost,
+		Source:           source,
+		SyncedAt:         now,
+	}
+	return db.UpsertFactInventoryDaily(r.tx.WithContext(ctx), model)
+}
+
 func (r *GormRepository) UpsertMonthlySettlement(ctx context.Context, rec *ingest.SettlementRecord) error {
 	if rec == nil {
 		return nil

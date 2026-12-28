@@ -97,6 +97,7 @@ type fakeRevenueRepo struct {
 	dwsRows     []revenue.DwsRow
 	targets     []revenue.MonthlyTargetRow
 	settlements []revenue.MonthlySettlementRow
+	inventories []revenue.InventorySnapshotRow
 	refundFacts []revenue.RefundAnalysisFactRow
 	lastQuery   revenue.DwsQuery
 	lastFilter  []string
@@ -182,6 +183,89 @@ func (f *fakeRevenueRepo) CountPaidOrders(_ context.Context, _ revenue.CountQuer
 
 func (f *fakeRevenueRepo) CountRefundOrders(_ context.Context, _ revenue.CountQuery) (map[string]int, error) {
 	return map[string]int{"": 2, "xhs": 2}, nil
+}
+
+func (f *fakeRevenueRepo) CountEventOrders(ctx context.Context, q revenue.CountQuery) (map[string]revenue.EventOrderStats, error) {
+	rows, _ := f.ListDwsRows(ctx, revenue.DwsQuery{
+		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
+		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+		CleanMode: q.CleanMode,
+	})
+	out := make(map[string]revenue.EventOrderStats)
+	for _, r := range rows {
+		if r.BizDate < q.StartDate || r.BizDate > q.EndDate {
+			continue
+		}
+		k := ""
+		switch q.GroupBy {
+		case "date":
+			k = r.BizDate
+		case revenue.DimChannel:
+			k = r.Channel
+		case revenue.DimModule:
+			k = r.Module
+		case revenue.DimIP:
+			k = r.IP
+		case revenue.DimCategory:
+			k = r.Category
+		}
+		st := out[k]
+		st.TotalOrders += r.PaidOrders
+		st.PaidOrders += r.PaidOrders
+		st.ShippedOrders += r.ConfirmedOrders
+		st.ShippingPackages += r.ConfirmedOrders
+		st.ConfirmedOrders += r.ConfirmedOrders
+		if r.Channel == revenue.ChannelXHS {
+			st.XhsRefundOrders += r.RefundOrders
+		}
+		out[k] = st
+	}
+	return out, nil
+}
+
+func (f *fakeRevenueRepo) ListInventorySnapshots(_ context.Context, q revenue.InventoryQuery) ([]revenue.InventorySnapshotRow, error) {
+	var filtered []revenue.InventorySnapshotRow
+	for _, r := range f.inventories {
+		if len(q.Channels) > 0 && !slices.Contains(q.Channels, r.Channel) {
+			continue
+		}
+		if len(q.IPs) > 0 && !slices.Contains(q.IPs, r.IP) {
+			continue
+		}
+		if len(q.Categories) > 0 && !slices.Contains(q.Categories, r.Category) {
+			continue
+		}
+		if q.LatestOnly {
+			if q.EndDate != "" && r.SnapshotDate > q.EndDate {
+				continue
+			}
+		} else {
+			if q.StartDate != "" && r.SnapshotDate < q.StartDate {
+				continue
+			}
+			if q.EndDate != "" && r.SnapshotDate > q.EndDate {
+				continue
+			}
+		}
+		filtered = append(filtered, r)
+	}
+	if !q.LatestOnly || len(filtered) == 0 {
+		return filtered, nil
+	}
+	maxD := make(map[string]string)
+	for _, r := range filtered {
+		k := r.Channel + "|" + r.SellerID
+		if r.SnapshotDate > maxD[k] {
+			maxD[k] = r.SnapshotDate
+		}
+	}
+	var out []revenue.InventorySnapshotRow
+	for _, r := range filtered {
+		if r.SnapshotDate == maxD[r.Channel+"|"+r.SellerID] {
+			out = append(out, r)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeRevenueRepo) CountDrawOrders(_ context.Context, q revenue.CountQuery) (map[string]revenue.DrawOrderCount, error) {
@@ -1190,5 +1274,34 @@ func TestV96PresaleDrawCleanModeAndEnrichedSync(t *testing.T) {
 	_ = respSyncR.Body.Close()
 	if len(srOut.Items) != 1 || srOut.Items[0].ReturnExpressNo != "SF-RET-001" || !srOut.Items[0].ReturnExpressRefundable {
 		t.Fatalf("expected enriched refund fields, got %+v", srOut.Items)
+	}
+
+	// 5) Stage 2/3 groups filter on /open/api/v1/revenue/summary
+	reqGrp := env.signedReq("GET", "/open/api/v1/revenue/summary?start_date=2026-12-01&end_date=2026-12-07&groups=amount", "ak_full", "sk_secret_full", "n-s2-grp", env.now.Unix())
+	respGrp, err := env.app.Test(reqGrp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var grpOut revenue.SummaryOut
+	if err := json.NewDecoder(respGrp.Body).Decode(&grpOut); err != nil {
+		t.Fatalf("decode grouped summary: %v", err)
+	}
+	_ = respGrp.Body.Close()
+	if respGrp.StatusCode != 200 || len(grpOut.Metrics) != 10 {
+		t.Fatalf("expected 10 amount metrics for groups=amount, got status=%d len=%d", respGrp.StatusCode, len(grpOut.Metrics))
+	}
+
+	reqDefault := env.signedReq("GET", "/open/api/v1/revenue/summary?start_date=2026-12-01&end_date=2026-12-07", "ak_full", "sk_secret_full", "n-s2-all", env.now.Unix())
+	respDefault, err := env.app.Test(reqDefault)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var allOut revenue.SummaryOut
+	if err := json.NewDecoder(respDefault.Body).Decode(&allOut); err != nil {
+		t.Fatalf("decode all summary: %v", err)
+	}
+	_ = respDefault.Body.Close()
+	if respDefault.StatusCode != 200 || len(allOut.Metrics) != len(revenue.AllMetricKeys) {
+		t.Fatalf("expected %d default metrics, got status=%d len=%d", len(revenue.AllMetricKeys), respDefault.StatusCode, len(allOut.Metrics))
 	}
 }

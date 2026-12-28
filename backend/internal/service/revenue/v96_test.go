@@ -293,3 +293,204 @@ func TestV96ReviewRegressions(t *testing.T) {
 		}
 	}
 }
+
+func TestStages2And3FreightTradeFulfillAndInventory(t *testing.T) {
+	loc := ShanghaiLocation()
+	payDec1 := time.Date(2026, 12, 1, 10, 0, 0, 0, loc)
+	refDec1 := time.Date(2026, 12, 1, 14, 0, 0, 0, loc)
+
+	// 1. DwsBuilder cent-conserving FreightIncome & FreightRefund allocation across multi-SKU order.
+	orders := []FactOrderSnapshot{
+		{
+			Channel: ChannelXHS, ExtOrderID: "O-FRT-1", Module: "小红书现货", Stage: StageAfter,
+			OrderTime: payDec1, PayTime: &payDec1,
+			GoodsAmount: d("100.00"), ShippingFee: d("10.00"), IsPaid: true, IsConfirmed: true,
+			Items: []FactOrderItemSnapshot{
+				{ExtItemID: "I-1", ExtSkuCode: "S-1", ProductName: "现货A", IP: "IP1", Category: "手办", Quantity: 1, PaidAmount: d("33.33")},
+				{ExtItemID: "I-2", ExtSkuCode: "S-2", ProductName: "现货B", IP: "IP1", Category: "手办", Quantity: 2, PaidAmount: d("66.67")},
+			},
+		},
+	}
+	refunds := []FactRefundSnapshot{
+		{
+			Channel: ChannelXHS, ExtRefundID: "R-FRT-1", ExtOrderID: "O-FRT-1", Module: "小红书现货", Stage: StageAfter,
+			IsRefunded: true, RefundFinishTime: &refDec1, ExtUpdatedAt: refDec1,
+			RefundGoodsAmount: d("20.00"), RefundFreightAmount: d("5.00"),
+			Items: []FactRefundItemSnapshot{
+				{ExtItemID: "I-1", ExtSkuCode: "S-1", ProductName: "现货A", IP: "IP1", Category: "手办", RefundedQty: 1, RefundAmount: d("20.00")},
+			},
+		},
+	}
+	dwsRows := BuildDwsRows(orders, refunds, nil, DefaultEngineConfig(), nil)
+	var sumFrtIn, sumFrtRef decimal.Decimal
+	for _, r := range dwsRows {
+		sumFrtIn = sumFrtIn.Add(r.FreightIncome)
+		sumFrtRef = sumFrtRef.Add(r.FreightRefund)
+	}
+	if sumFrtIn.StringFixed(2) != "10.00" || sumFrtRef.StringFixed(2) != "5.00" {
+		t.Fatalf("expected cent-conserved freightIncome=10.00 refund=5.00, got in=%s ref=%s", sumFrtIn, sumFrtRef)
+	}
+
+	// 2. Engine Summary / Trend / Breakdown / Products across all 25 metrics (freight, trade, fulfill, inventory).
+	costA := d("25.00")
+	costB := d("40.00")
+	repo := &memRepo{
+		dws: dwsRows,
+		eventCounts: func(q CountQuery) map[string]EventOrderStats {
+			if q.StartDate == "2026-12-01" && q.EndDate == "2026-12-02" {
+				switch q.GroupBy {
+				case "":
+					return map[string]EventOrderStats{"": {
+						TotalOrders: 5, PaidOrders: 4, ShippedOrders: 3, ShippingPackages: 4, ConfirmedOrders: 2,
+						BuyerPaidOrders: 4, BuyerRepurchaseOrders: 1, XhsRefundOrders: 1,
+					}}
+				case "date":
+					return map[string]EventOrderStats{
+						"2026-12-01": {TotalOrders: 3, PaidOrders: 2, ShippedOrders: 2, ShippingPackages: 3, ConfirmedOrders: 1, BuyerPaidOrders: 2, BuyerRepurchaseOrders: 1, XhsRefundOrders: 1},
+						"2026-12-02": {TotalOrders: 2, PaidOrders: 2, ShippedOrders: 1, ShippingPackages: 1, ConfirmedOrders: 1, BuyerPaidOrders: 2, BuyerRepurchaseOrders: 0},
+					}
+				case DimChannel:
+					return map[string]EventOrderStats{
+						ChannelXHS: {TotalOrders: 5, PaidOrders: 4, ShippedOrders: 3, ShippingPackages: 4, ConfirmedOrders: 2, BuyerPaidOrders: 4, BuyerRepurchaseOrders: 1, XhsRefundOrders: 1},
+					}
+				}
+			}
+			return map[string]EventOrderStats{}
+		},
+		inventories: []InventorySnapshotRow{
+			{SnapshotDate: "2026-12-01", Channel: ChannelXHS, SellerID: "S1", ExtItemID: "I-1", ExtSkuCode: "S-1", ProductName: "现货A", IP: "IP1", Category: "手办", StockQty: 10, UnitCost: &costA},
+			{SnapshotDate: "2026-12-01", Channel: ChannelXHS, SellerID: "S1", ExtItemID: "I-2", ExtSkuCode: "S-2", ProductName: "现货B", IP: "IP1", Category: "手办", StockQty: 5, UnitCost: &costB},
+			// Note: 2026-12-02 intentionally has NO inventory snapshot -> Trend must mark 2026-12-02 HasSample=false.
+		},
+	}
+
+	// 2a. With configured freight rate (forward=6.00/pkg, return=8.00/xhs_refund -> 4*6 + 1*8 = 32.00).
+	cfg := DefaultEngineConfig()
+	cfg.FreightCostRates = map[string]FreightCostRate{
+		ChannelXHS: {ForwardPerPackage: d("6.00"), ReversePerRefund: d("8.00")},
+	}
+	eng := NewEngine(repo, cfg)
+	f := Filter{StartDate: "2026-12-01", EndDate: "2026-12-02"}
+
+	sumOut, err := eng.Summary(context.Background(), f)
+	if err != nil {
+		t.Fatalf("Summary failed: %v", err)
+	}
+	if len(sumOut.Metrics) != len(AllMetricKeys) {
+		t.Fatalf("expected %d metrics, got %d", len(AllMetricKeys), len(sumOut.Metrics))
+	}
+	checkVal := func(key MetricKey, want string, wantEst bool) {
+		t.Helper()
+		c := findCard(t, sumOut, key)
+		if !c.HasSample || c.Value == nil || c.Value.StringFixed(2) != want || c.Estimated != wantEst {
+			t.Fatalf("metric %s: got hasSample=%v val=%v est=%v reason=%q, want val=%s est=%v",
+				key, c.HasSample, c.Value, c.Estimated, c.Reason, want, wantEst)
+		}
+	}
+	checkVal(MetricFreightIncome, "10.00", false)
+	checkVal(MetricFreightRefund, "5.00", false)
+	checkVal(MetricFreightCost, "32.00", true)
+	// totalNetRevenue = (100 - 20) + (10 - 5) = 85.00
+	checkVal(MetricTotalNetRevenue, "85.00", false)
+	checkVal(MetricTotalOrders, "5.00", false)
+	checkVal(MetricPaidOrders, "4.00", false)
+	checkVal(MetricUnitsSold, "3.00", false)      // gross units sold (1 + 2)
+	checkVal(MetricAttachRate, "0.50", false)     // (3 sold - 1 refunded) / 4 paid orders
+	checkVal(MetricAvgOrderValue, "25.00", false) // 100 revenue / 4 paid orders
+	checkVal(MetricRepurchaseRate, "0.25", false) // 1 / 4 = 25% (stored as 0..1 ratio)
+	checkVal(MetricShippedOrders, "3.00", false)
+	checkVal(MetricShippingPackages, "4.00", false)
+	checkVal(MetricConfirmedOrders, "2.00", false)
+	checkVal(MetricInventory, "15.00", false)        // 10 + 5
+	checkVal(MetricInventoryAmount, "450.00", false) // 10*25 + 5*40
+
+	// 2b. Actual monthly freight settlement replaces estimated rate.
+	frtActual := d("310.00") // 10.00/day in Dec -> 20.00 for 2 days
+	repo.settlements = []MonthlySettlementRow{
+		{Month: "2026-12", Channel: ChannelXHS, SellerID: "S1", BillStatus: "parsed", FreightCostActual: &frtActual},
+	}
+	sumActual, err := eng.Summary(context.Background(), f)
+	if err != nil {
+		t.Fatalf("Summary with actual freight failed: %v", err)
+	}
+	fcAct := findCard(t, sumActual, MetricFreightCost)
+	if !fcAct.HasSample || fcAct.Estimated || fcAct.Value.StringFixed(2) != "20.00" {
+		t.Fatalf("expected actual freightCost=20.00 estimated=false, got %+v", fcAct)
+	}
+	repo.settlements = nil
+
+	// 2c. Groups filter returns only requested groups.
+	sumSub, err := eng.Summary(context.Background(), Filter{StartDate: "2026-12-01", EndDate: "2026-12-02", Groups: []string{GroupFreight, GroupFulfill}})
+	if err != nil {
+		t.Fatalf("Summary with groups failed: %v", err)
+	}
+	if len(sumSub.Metrics) != 9 { // 4 freight + 5 fulfill
+		t.Fatalf("expected 9 metrics for freight+fulfill, got %d", len(sumSub.Metrics))
+	}
+
+	// 2d. Missing buyer identity & missing freight rate & missing inventory unit cost produce expected EmptyReasons.
+	repoNoExtras := &memRepo{
+		dws: dwsRows,
+		eventCounts: func(q CountQuery) map[string]EventOrderStats {
+			return map[string]EventOrderStats{"": {TotalOrders: 2, PaidOrders: 1, ShippedOrders: 1, ShippingPackages: 1, ConfirmedOrders: 1}}
+		},
+		inventories: []InventorySnapshotRow{
+			{SnapshotDate: "2026-12-01", Channel: ChannelXHS, SellerID: "S1", ExtItemID: "I-1", ExtSkuCode: "S-1", ProductName: "现货A", IP: "IP1", Category: "手办", StockQty: 10, UnitCost: nil},
+		},
+	}
+	engPlain := NewEngine(repoNoExtras, DefaultEngineConfig())
+	sumPlain, err := engPlain.Summary(context.Background(), f)
+	if err != nil {
+		t.Fatalf("Summary plain failed: %v", err)
+	}
+	if c := findCard(t, sumPlain, MetricFreightCost); c.HasSample || c.Reason != "no_freight_rate" {
+		t.Fatalf("expected no_freight_rate, got %+v", c)
+	}
+	if c := findCard(t, sumPlain, MetricRepurchaseRate); c.HasSample || c.Reason != "no_buyer_identity" {
+		t.Fatalf("expected no_buyer_identity, got %+v", c)
+	}
+	if c := findCard(t, sumPlain, MetricInventoryAmount); c.HasSample || !c.PendingDefinition || c.Reason != "missing_unit_cost" {
+		t.Fatalf("expected missing_unit_cost pending_definition, got %+v", c)
+	}
+
+	// 2e. Inventory Trend uses strict snapshot dates (Dec 1 has sample 15, Dec 2 has_sample=false).
+	trInv, err := eng.Trend(context.Background(), f, MetricInventory)
+	if err != nil {
+		t.Fatalf("Trend inventory failed: %v", err)
+	}
+	if len(trInv.Current) != 2 || !trInv.Current[0].HasSample || trInv.Current[0].Value.StringFixed(0) != "15" || trInv.Current[1].HasSample {
+		t.Fatalf("expected strict snapshot trend [15, missing], got %+v", trInv.Current)
+	}
+
+	// 2f. Inventory Breakdown & Products work by latest snapshot.
+	bdInv, err := eng.Breakdown(context.Background(), f, BreakdownRequest{Metric: MetricInventoryAmount, Dim: DimIP})
+	if err != nil {
+		t.Fatalf("Breakdown inventoryAmount failed: %v", err)
+	}
+	if len(bdInv.Items) != 1 || bdInv.Items[0].Name != "IP1" || bdInv.Items[0].Value == nil || bdInv.Items[0].Value.StringFixed(2) != "450.00" {
+		t.Fatalf("unexpected inventory breakdown: %+v", bdInv)
+	}
+	prodInv, err := eng.Products(context.Background(), f, ProductsRequest{Metric: MetricInventory, Page: 1, PageSize: 10})
+	if err != nil {
+		t.Fatalf("Products inventory failed: %v", err)
+	}
+	if prodInv.Total != 2 || prodInv.Items[0].Value.StringFixed(0) != "10" {
+		t.Fatalf("unexpected inventory products: %+v", prodInv)
+	}
+
+	// 2g. Event metric Trend & Breakdown (shippedOrders / shippingPackages).
+	trShip, err := eng.Trend(context.Background(), f, MetricShippingPackages)
+	if err != nil {
+		t.Fatalf("Trend shippingPackages failed: %v", err)
+	}
+	if len(trShip.Current) != 2 || trShip.Current[0].Value.StringFixed(0) != "3" || trShip.Current[1].Value.StringFixed(0) != "1" {
+		t.Fatalf("unexpected shippingPackages trend: %+v", trShip.Current)
+	}
+	bdShip, err := eng.Breakdown(context.Background(), f, BreakdownRequest{Metric: MetricShippedOrders, Dim: DimChannel})
+	if err != nil {
+		t.Fatalf("Breakdown shippedOrders failed: %v", err)
+	}
+	if len(bdShip.Items) != 1 || bdShip.Items[0].Value == nil || bdShip.Items[0].Value.StringFixed(0) != "3" {
+		t.Fatalf("unexpected shippedOrders breakdown: %+v", bdShip)
+	}
+}

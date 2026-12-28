@@ -143,7 +143,7 @@ func TestSyncGuardsAndErrors(t *testing.T) {
 
 	t.Run("xhs enrichment targets blocked when xhs.enabled=false", func(t *testing.T) {
 		conf.App.XHSEnabled = false
-		for _, target := range []string{"xhs_product", "xhs_settlement", "xhs_cps"} {
+		for _, target := range []string{"xhs_product", "xhs_inventory", "xhs_settlement", "xhs_cps"} {
 			conf.Flag.SyncTarget = target
 			err := Sync()
 			if err == nil || !strings.Contains(err.Error(), "xhs.enabled is false") {

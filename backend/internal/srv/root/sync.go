@@ -455,7 +455,7 @@ func ReplayRawFacts(c fiber.Ctx) error {
 }
 
 type XHSEnrichmentTriggerIn struct {
-	Target       string `json:"target"        validate:"required,oneof=product settlement cps"`
+	Target       string `json:"target"        validate:"required,oneof=product inventory settlement cps"`
 	SellerID     string `json:"seller_id"     validate:"max=64"`
 	Month        string `json:"month"         validate:"max=7"` // optional YYYY-MM for settlement
 	LookbackDays int    `json:"lookback_days" validate:"gte=0,lte=90"`
@@ -543,6 +543,8 @@ func TriggerXHSEnrichment(c fiber.Ctx) error {
 		switch target {
 		case "product":
 			_, runErr = task.RunXHSProductCatalogSync(sellerID)
+		case "inventory":
+			_, runErr = task.RunXHSInventorySnapshotSync(sellerID)
 		case "settlement":
 			_, runErr = task.RunXHSSettlementSync(sellerID, month)
 		case "cps":

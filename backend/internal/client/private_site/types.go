@@ -197,6 +197,7 @@ type Order struct {
 	TotalPayAmount   FlexDecimal     `json:"total_pay_amount"`
 	IsPaid           *bool           `json:"is_paid"`
 	IsConfirmed      *bool           `json:"is_confirmed"`
+	PackageCount     *FlexInt        `json:"package_count"` // optional outbound package count (defaults to 1 when shipped)
 	BuyerID          string          `json:"buyer_id"`
 	BuyerKey         string          `json:"buyer_key"`          // optional pre-hashed buyer key
 	IsRepurchase     *bool           `json:"is_repurchase"`      // nil -> derive from prior paid draw orders

@@ -980,6 +980,7 @@ type MonthlySettlementIn struct {
 	CommissionActual   *decimal.Decimal `json:"commission_actual"    swaggertype:"string"`
 	GoodsAmountActual  *decimal.Decimal `json:"goods_amount_actual"  swaggertype:"string"`
 	RefundAmountActual *decimal.Decimal `json:"refund_amount_actual" swaggertype:"string"`
+	FreightCostActual  *decimal.Decimal `json:"freight_cost_actual"  swaggertype:"string"`
 }
 
 type MonthlySettlementOut struct {
@@ -993,6 +994,7 @@ type MonthlySettlementOut struct {
 	CommissionActual   *decimal.Decimal        `json:"commission_actual,omitempty" swaggertype:"string"`
 	GoodsAmountActual  *decimal.Decimal        `json:"goods_amount_actual,omitempty" swaggertype:"string"`
 	RefundAmountActual *decimal.Decimal        `json:"refund_amount_actual,omitempty" swaggertype:"string"`
+	FreightCostActual  *decimal.Decimal        `json:"freight_cost_actual,omitempty" swaggertype:"string"`
 	RowCount           int                     `json:"row_count"`
 	SyncedAt           *time.Time              `json:"synced_at,omitempty"`
 	LastError          string                  `json:"last_error,omitempty"`
@@ -1033,6 +1035,7 @@ func toMonthlySettlementOut(m db.FactSettlementMonthly) MonthlySettlementOut {
 		CommissionActual:   m.CommissionActual,
 		GoodsAmountActual:  m.GoodsAmountActual,
 		RefundAmountActual: m.RefundAmountActual,
+		FreightCostActual:  m.FreightCostActual,
 		RowCount:           m.RowCount,
 		SyncedAt:           m.SyncedAt,
 		LastError:          m.LastError,
@@ -1095,6 +1098,9 @@ func UpsertMonthlySettlement(c fiber.Ctx) error {
 	if d.ServiceFeeActual == nil || d.ServiceFeeActual.IsNegative() {
 		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: "service_fee_actual is required and must be non-negative"}
 	}
+	if d.FreightCostActual != nil && d.FreightCostActual.IsNegative() {
+		return &fext.Fail{Status: fiber.StatusBadRequest, Code: internal.InvalidData, Message: "freight_cost_actual must be non-negative"}
+	}
 	ch := strings.TrimSpace(d.Channel)
 	if ch == "" {
 		ch = db.ChannelXHS
@@ -1150,6 +1156,10 @@ func UpsertMonthlySettlement(c fiber.Ctx) error {
 				v := d.RefundAmountActual.Round(2)
 				updates["refund_amount_actual"] = v
 			}
+			if d.FreightCostActual != nil {
+				v := d.FreightCostActual.Round(2)
+				updates["freight_cost_actual"] = v
+			}
 			if err := tx.Model(&db.FactSettlementMonthly{}).Where("id = ?", existing.ID).Updates(updates).Error; err != nil {
 				return err
 			}
@@ -1176,6 +1186,10 @@ func UpsertMonthlySettlement(c fiber.Ctx) error {
 		if d.RefundAmountActual != nil {
 			v := d.RefundAmountActual.Round(2)
 			rec.RefundAmountActual = &v
+		}
+		if d.FreightCostActual != nil {
+			v := d.FreightCostActual.Round(2)
+			rec.FreightCostActual = &v
 		}
 		if err := tx.Create(&rec).Error; err != nil {
 			return err

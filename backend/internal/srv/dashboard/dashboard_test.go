@@ -28,6 +28,7 @@ type fakeRevenueRepo struct {
 	dwsRows     []revenue.DwsRow
 	targets     []revenue.MonthlyTargetRow
 	settlements []revenue.MonthlySettlementRow
+	inventories []revenue.InventorySnapshotRow
 	refundFacts []revenue.RefundAnalysisFactRow
 	listCalls   atomic.Int32
 }
@@ -181,6 +182,80 @@ func (r *fakeRevenueRepo) CountPresaleOrders(ctx context.Context, q revenue.Coun
 		res.ConfirmedOrders += row.PreConfirmedOrders
 	}
 	return res, nil
+}
+
+func (r *fakeRevenueRepo) CountEventOrders(ctx context.Context, q revenue.CountQuery) (map[string]revenue.EventOrderStats, error) {
+	rows, err := r.ListDwsRows(ctx, revenue.DwsQuery{
+		StartDate: q.StartDate, EndDate: q.EndDate, Stage: q.Stage,
+		Channels: q.Channels, Modules: q.Modules, IPs: q.IPs, Categories: q.Categories,
+		CleanMode: q.CleanMode,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]revenue.EventOrderStats)
+	for _, row := range rows {
+		if row.BizDate < q.StartDate || row.BizDate > q.EndDate {
+			continue
+		}
+		k := groupKey(row, q.GroupBy)
+		st := out[k]
+		st.TotalOrders += row.PaidOrders
+		st.PaidOrders += row.PaidOrders
+		st.ShippedOrders += row.ConfirmedOrders
+		st.ShippingPackages += row.ConfirmedOrders
+		st.ConfirmedOrders += row.ConfirmedOrders
+		if row.Channel == revenue.ChannelXHS {
+			st.XhsRefundOrders += row.RefundOrders
+		}
+		out[k] = st
+	}
+	return out, nil
+}
+
+func (r *fakeRevenueRepo) ListInventorySnapshots(_ context.Context, q revenue.InventoryQuery) ([]revenue.InventorySnapshotRow, error) {
+	var filtered []revenue.InventorySnapshotRow
+	for _, row := range r.inventories {
+		if len(q.Channels) > 0 && !slices.Contains(q.Channels, row.Channel) {
+			continue
+		}
+		if len(q.IPs) > 0 && !slices.Contains(q.IPs, row.IP) {
+			continue
+		}
+		if len(q.Categories) > 0 && !slices.Contains(q.Categories, row.Category) {
+			continue
+		}
+		if q.LatestOnly {
+			if q.EndDate != "" && row.SnapshotDate > q.EndDate {
+				continue
+			}
+		} else {
+			if q.StartDate != "" && row.SnapshotDate < q.StartDate {
+				continue
+			}
+			if q.EndDate != "" && row.SnapshotDate > q.EndDate {
+				continue
+			}
+		}
+		filtered = append(filtered, row)
+	}
+	if !q.LatestOnly || len(filtered) == 0 {
+		return filtered, nil
+	}
+	maxDateByKey := make(map[string]string)
+	for _, row := range filtered {
+		k := row.Channel + "|" + row.SellerID
+		if row.SnapshotDate > maxDateByKey[k] {
+			maxDateByKey[k] = row.SnapshotDate
+		}
+	}
+	var out []revenue.InventorySnapshotRow
+	for _, row := range filtered {
+		if row.SnapshotDate == maxDateByKey[row.Channel+"|"+row.SellerID] {
+			out = append(out, row)
+		}
+	}
+	return out, nil
 }
 
 func groupKey(row revenue.DwsRow, groupBy string) string {
@@ -435,8 +510,8 @@ func TestSSRPageRenderAndXSSEscaping(t *testing.T) {
 		if boot.Snapshot == nil || !boot.Snapshot.WarehouseHasData || !boot.Snapshot.HasData {
 			t.Fatalf("expected populated snapshot, got %+v", boot.Snapshot)
 		}
-		if len(boot.Snapshot.Summary.Metrics) != 10 {
-			t.Fatalf("expected 10 summary metrics, got %d", len(boot.Snapshot.Summary.Metrics))
+		if len(boot.Snapshot.Summary.Metrics) != len(revenue.AllMetricKeys) {
+			t.Fatalf("expected %d summary metrics, got %d", len(revenue.AllMetricKeys), len(boot.Snapshot.Summary.Metrics))
 		}
 		// Ensure escaped JSON round-trips to the original product name.
 		foundXSSProduct := false
@@ -755,7 +830,7 @@ func TestDashboardV96TabsCleanModeAndSubViews(t *testing.T) {
 		t.Fatalf("SSR status=%d, want 200", respHTML.StatusCode)
 	}
 	htmlStr := string(htmlBytes)
-	for _, marker := range []string{`id="pageTabs"`, `id="btnCleanMode"`, `id="v96coverage"`, `id="page-presale"`, `id="page-draw"`} {
+	for _, marker := range []string{`id="pageTabs"`, `id="btnCleanMode"`, `id="v96coverage"`, `id="page-presale"`, `id="page-draw"`, `id="groupPills"`, `运费`, `交易与用户`, `履约与库存`} {
 		if !strings.Contains(htmlStr, marker) {
 			t.Fatalf("SSR HTML missing V9.6 marker %s", marker)
 		}
@@ -814,5 +889,62 @@ func TestDashboardV96TabsCleanModeAndSubViews(t *testing.T) {
 	rDraw.Body.Close()
 	if rDraw.StatusCode != http.StatusOK || !drawOut.OfficialWaitingNetRev.Equal(decimal.RequireFromString("500.00")) {
 		t.Fatalf("unexpected /api/draw: status=%d out=%+v", rDraw.StatusCode, drawOut)
+	}
+}
+
+func TestDashboardHTMLRequestLifecycleAndBusyErrorControls(t *testing.T) {
+	repo := sampleRepo()
+	app := newTestApp(repo, RuntimeConfig{
+		Enabled:    true,
+		PathPrefix: "/dashboard",
+		AuthMode:   "none",
+	}, nil)
+
+	resp, err := app.Test(httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	if err != nil {
+		t.Fatalf("GET /dashboard failed: %v", err)
+	}
+	bodyBytes, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d, want 200", resp.StatusCode)
+	}
+	html := string(bodyBytes)
+
+	// Guard against regression to the single-boolean setLoading / un-invalidated abort pattern.
+	for _, forbidden := range []string{`function setLoading(`, `let snapshotAbort`, `let prodAbort`, `const dimAborts`} {
+		if strings.Contains(html, forbidden) {
+			t.Fatalf("SSR HTML still contains legacy request-state construct %q", forbidden)
+		}
+	}
+
+	// Ensure token-tracked loading, epoch/sub-request cancellation, tab local loading/error,
+	// card busy/error markers, and scoped retry hooks are present.
+	required := []string{
+		`activeLoadTokens`,
+		`beginLoading()`,
+		`endLoading(`,
+		`filterEpoch`,
+		`abortAllRequests()`,
+		`abortSubRequests()`,
+		`renderTabLoading(`,
+		`renderTabError(`,
+		`setPageBusy(`,
+		`setDimBusy(`,
+		`setProductsBusy(`,
+		`setCardError(`,
+		`hideErrorIfMatches(`,
+		`id="err-dim-channel"`,
+		`id="err-dim-ip"`,
+		`id="err-dim-category"`,
+		`id="err-dim-module"`,
+		`id="err-product"`,
+		`card-busy-tag`,
+		`aria-busy`,
+	}
+	for _, marker := range required {
+		if !strings.Contains(html, marker) {
+			t.Fatalf("SSR HTML missing required lifecycle/UI marker %q", marker)
+		}
 	}
 }

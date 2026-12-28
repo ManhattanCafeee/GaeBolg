@@ -33,6 +33,7 @@ type FactSettlementMonthly struct {
 	CommissionActual     *decimal.Decimal     `gorm:"column:commission_actual;type:decimal(14,2);comment:Settled KOL or affiliate commission amount" json:"commission_actual,omitempty" swaggertype:"string"`
 	GoodsAmountActual    *decimal.Decimal     `gorm:"column:goods_amount_actual;type:decimal(14,2);comment:Settled goods amount from monthly bill" json:"goods_amount_actual,omitempty" swaggertype:"string"`
 	RefundAmountActual   *decimal.Decimal     `gorm:"column:refund_amount_actual;type:decimal(14,2);comment:Settled refund amount from monthly bill" json:"refund_amount_actual,omitempty" swaggertype:"string"`
+	FreightCostActual    *decimal.Decimal     `gorm:"column:freight_cost_actual;type:decimal(14,2);comment:Actual monthly logistics freight cost from bill or manual override" json:"freight_cost_actual,omitempty" swaggertype:"string"`
 	RowCount             int                  `gorm:"column:row_count;not null;default:0;comment:Number of rows parsed from bill file" json:"row_count"`
 	SyncedAt             *time.Time           `gorm:"column:synced_at;type:datetime(3);comment:Last successful bill sync time" json:"synced_at,omitempty"`
 	LastError            string               `gorm:"column:last_error;type:text;comment:Last error message if sync/parse failed" json:"last_error,omitempty"`
@@ -55,6 +56,7 @@ func UpsertFactSettlementMonthly(tx *gorm.DB, rec *FactSettlementMonthly) error 
 			"commission_actual",
 			"goods_amount_actual",
 			"refund_amount_actual",
+			"freight_cost_actual",
 			"row_count",
 			"synced_at",
 			"last_error",

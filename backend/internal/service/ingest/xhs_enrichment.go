@@ -77,10 +77,28 @@ type CpsDetailRecord struct {
 	RawJSON             json.RawMessage
 }
 
-// EnrichmentRepository abstracts DB operations for P1 XHS catalog, settlement, and CPS enrichment.
+// InventorySnapshotRecord carries one point-in-time SKU stock row persisted to fact_inventory_daily.
+type InventorySnapshotRecord struct {
+	SnapshotDate     string
+	Channel          string
+	SellerID         string
+	ExtItemID        string
+	ExtSkuCode       string
+	ProductName      string
+	IP               string
+	Category         string
+	StockQty         int
+	Buyable          bool
+	UnitCostSnapshot *decimal.Decimal
+	Source           string
+	SyncedAt         time.Time
+}
+
+// EnrichmentRepository abstracts DB operations for P1 XHS catalog, inventory snapshot, settlement, and CPS enrichment.
 type EnrichmentRepository interface {
 	// UpsertCatalogSkuMapping merges catalog metadata non-destructively (never overwriting operator-set IP, UnitCost, ModuleOverride, or non-default Category).
 	UpsertCatalogSkuMapping(ctx context.Context, rec *CatalogSkuRecord) error
+	UpsertInventorySnapshot(ctx context.Context, rec *InventorySnapshotRecord) error
 	UpsertMonthlySettlement(ctx context.Context, rec *SettlementRecord) error
 	UpsertOrderCps(ctx context.Context, rec *CpsDetailRecord) error
 	ListCpsCandidateOrderIDs(ctx context.Context, channel, sellerID string, lookbackDays, limit int) ([]string, error)
@@ -96,16 +114,19 @@ type XHSEnrichmentClient interface {
 	GetCpsUserSettleDetail(ctx context.Context, accessToken, orderID string) (*xhs.CpsUserSettleResp, json.RawMessage, error)
 }
 
-// ProductCatalogReport summarizes one XHS product catalog sync execution.
+// ProductCatalogReport summarizes one XHS product catalog & daily inventory snapshot sync execution.
 type ProductCatalogReport struct {
-	SellerID        string
-	PagesFetched    int
-	ItemsProcessed  int
-	SkusEnriched    int
-	CategoriesFound int
+	SellerID         string
+	SnapshotDate     string
+	PagesFetched     int
+	ItemsProcessed   int
+	SkusEnriched     int
+	SnapshotsWritten int
+	CategoriesFound  int
 }
 
-// SyncXHSProductCatalog pulls product.getDetailItemList + category tree and non-destructively enriches sku_dim_mappings.
+// SyncXHSProductCatalog pulls product.getDetailSkuList (3.0) + category tree, non-destructively enriches sku_dim_mappings,
+// and captures today's point-in-time SKU stock into fact_inventory_daily.
 func SyncXHSProductCatalog(
 	ctx context.Context,
 	client XHSEnrichmentClient,
@@ -113,10 +134,33 @@ func SyncXHSProductCatalog(
 	repo EnrichmentRepository,
 	now time.Time,
 ) (*ProductCatalogReport, error) {
+	return syncXHSProductCatalogAndInventory(ctx, client, accessToken, sellerID, repo, now, BizProductCatalog)
+}
+
+// SyncXHSInventorySnapshot captures an end-of-day point-in-time inventory snapshot from XHS Product 3.0 SKU stock.
+func SyncXHSInventorySnapshot(
+	ctx context.Context,
+	client XHSEnrichmentClient,
+	accessToken, sellerID string,
+	repo EnrichmentRepository,
+	now time.Time,
+) (*ProductCatalogReport, error) {
+	return syncXHSProductCatalogAndInventory(ctx, client, accessToken, sellerID, repo, now, BizInventorySnapshot)
+}
+
+func syncXHSProductCatalogAndInventory(
+	ctx context.Context,
+	client XHSEnrichmentClient,
+	accessToken, sellerID string,
+	repo EnrichmentRepository,
+	now time.Time,
+	checkpointBiz string,
+) (*ProductCatalogReport, error) {
 	if now.IsZero() {
 		now = time.Now().In(shanghai)
 	}
-	rep := &ProductCatalogReport{SellerID: sellerID}
+	snapDate := now.In(shanghai).Format("2006-01-02")
+	rep := &ProductCatalogReport{SellerID: sellerID, SnapshotDate: snapDate}
 
 	// Best-effort root category map (depth 1 + 2 where needed).
 	catMap := make(map[string]string)
@@ -138,7 +182,7 @@ func SyncXHSProductCatalog(
 			PageSize: pageSize,
 		})
 		if err != nil {
-			_ = saveEnrichmentCheckpoint(ctx, repo, sellerID, BizProductCatalog, now, StatusFailed, rep.SkusEnriched, err.Error())
+			_ = saveEnrichmentCheckpoint(ctx, repo, sellerID, checkpointBiz, now, StatusFailed, rep.SkusEnriched, err.Error())
 			return rep, fmt.Errorf("list detail items page %d: %w", pageNo, err)
 		}
 		rep.PagesFetched++
@@ -240,6 +284,29 @@ func SyncXHSProductCatalog(
 					return rep, err
 				}
 				rep.SkusEnriched++
+
+				stockQty := int(sku.Stock)
+				if stockQty < 0 {
+					stockQty = 0
+				}
+				invRec := &InventorySnapshotRecord{
+					SnapshotDate: snapDate,
+					Channel:      ChannelXHS,
+					SellerID:     sellerID,
+					ExtItemID:    itemID,
+					ExtSkuCode:   rec.ExtSkuCode,
+					ProductName:  name,
+					IP:           ipName,
+					Category:     catName,
+					StockQty:     stockQty,
+					Buyable:      bool(sku.Buyable),
+					Source:       "xhs_product_30",
+					SyncedAt:     now,
+				}
+				if err := repo.UpsertInventorySnapshot(ctx, invRec); err != nil {
+					return rep, err
+				}
+				rep.SnapshotsWritten++
 			}
 		}
 		rawCount := resp.RawCount()
@@ -255,7 +322,7 @@ func SyncXHSProductCatalog(
 		}
 	}
 
-	_ = saveEnrichmentCheckpoint(ctx, repo, sellerID, BizProductCatalog, now, StatusOK, rep.SkusEnriched, "")
+	_ = saveEnrichmentCheckpoint(ctx, repo, sellerID, checkpointBiz, now, StatusOK, rep.SkusEnriched, "")
 	return rep, nil
 }
 

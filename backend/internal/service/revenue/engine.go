@@ -25,11 +25,22 @@ func NewEngine(repo Repository, cfg EngineConfig) *Engine {
 	}
 }
 
-// Summary computes all 10 group=amount metric cards for current and compare periods.
+// Summary computes requested V9.6 metric cards (all 4 groups / 25 metrics by default) for current and compare periods.
 func (e *Engine) Summary(ctx context.Context, f Filter) (*SummaryOut, error) {
 	rf, err := ResolveFilter(f)
 	if err != nil {
 		return nil, err
+	}
+
+	keys := MetricKeysForGroups(rf.Groups)
+	needEvents, needInventory := false, false
+	for _, k := range keys {
+		if isEventMetric(k) {
+			needEvents = true
+		}
+		if isInventoryMetric(k) {
+			needInventory = true
+		}
 	}
 
 	curRows, err := e.repo.ListDwsRows(ctx, dwsQueryForCurrent(rf))
@@ -59,6 +70,46 @@ func (e *Engine) Summary(ctx context.Context, f Filter) (*SummaryOut, error) {
 		return nil, fmt.Errorf("count compare draw orders: %w", err)
 	}
 
+	var curEvent, cmpEvent EventOrderStats
+	if needEvents {
+		curEvMap, err := e.repo.CountEventOrders(ctx, countQueryForCurrent(rf, e.cfg.timeBasis(), ""))
+		if err != nil {
+			return nil, fmt.Errorf("count current event orders: %w", err)
+		}
+		cmpEvMap, err := e.repo.CountEventOrders(ctx, countQueryForCompare(rf, e.cfg.timeBasis(), ""))
+		if err != nil {
+			return nil, fmt.Errorf("count compare event orders: %w", err)
+		}
+		curEvent = curEvMap[""]
+		cmpEvent = cmpEvMap[""]
+	}
+
+	var curInv, cmpInv inventoryAgg
+	if needInventory {
+		curInvRows, err := e.repo.ListInventorySnapshots(ctx, InventoryQuery{
+			EndDate:    rf.EndDate,
+			Channels:   rf.Channels,
+			IPs:        rf.IPs,
+			Categories: rf.Categories,
+			LatestOnly: true,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list current inventory snapshots: %w", err)
+		}
+		cmpInvRows, err := e.repo.ListInventorySnapshots(ctx, InventoryQuery{
+			EndDate:    rf.CompareEnd,
+			Channels:   rf.Channels,
+			IPs:        rf.IPs,
+			Categories: rf.Categories,
+			LatestOnly: true,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list compare inventory snapshots: %w", err)
+		}
+		curInv = aggregateInventoryRows(curInvRows)
+		cmpInv = aggregateInventoryRows(cmpInvRows)
+	}
+
 	minMonth, maxMonth := targetMonthBounds(rf.StartDate, rf.EndDate, rf.CompareStart, rf.CompareEnd)
 	targets, err := e.repo.ListMonthlyTargets(ctx, minMonth, maxMonth, rf.Channels)
 	if err != nil {
@@ -82,6 +133,18 @@ func (e *Engine) Summary(ctx context.Context, f Filter) (*SummaryOut, error) {
 	curDraw := curDrawMap[""]
 	cmpDraw := cmpDrawMap[""]
 
+	curChScope := rf.Channels
+	if len(curChScope) == 0 {
+		curChScope = activeChannelsInWindow(curRows, rf.StartDate, rf.EndDate)
+	}
+	cmpChScope := rf.Channels
+	if len(cmpChScope) == 0 {
+		cmpChScope = activeChannelsInWindow(cmpRows, rf.CompareStart, rf.CompareEnd)
+	}
+	allowActualFreight := !hasSubChannelFilter(rf)
+	curFreightCost := computeFreightCost(curEvent, rf.CurrentDates, curChScope, e.cfg, settleIdx, allowActualFreight)
+	cmpFreightCost := computeFreightCost(cmpEvent, rf.CompareDates, cmpChScope, e.cfg, settleIdx, allowActualFreight)
+
 	curTarget := targetIdx.ProrateTarget(rf.CurrentDates, rf.Channels)
 	cmpTarget := targetIdx.ProrateTarget(rf.CompareDates, rf.Channels)
 
@@ -90,9 +153,9 @@ func (e *Engine) Summary(ctx context.Context, f Filter) (*SummaryOut, error) {
 		targetRateHint = DecPtr(curSum.netRevenue.Div(curTarget).Round(4))
 	}
 
-	cards := make([]MetricCard, 0, len(AllMetricKeys))
-	for _, key := range AllMetricKeys {
-		card := e.buildSummaryCard(key, curSum, cmpSum, curRefOrders, cmpRefOrders, curDraw, cmpDraw, curTarget, cmpTarget, targetRateHint)
+	cards := make([]MetricCard, 0, len(keys))
+	for _, key := range keys {
+		card := e.buildSummaryCard(key, curSum, cmpSum, curRefOrders, cmpRefOrders, curDraw, cmpDraw, curEvent, cmpEvent, curInv, cmpInv, curFreightCost, cmpFreightCost, curTarget, cmpTarget, targetRateHint)
 		cards = append(cards, card)
 	}
 
@@ -117,6 +180,10 @@ func (e *Engine) Trend(ctx context.Context, f Filter, metric MetricKey) (*TrendO
 	rf, err := ResolveFilter(f)
 	if err != nil {
 		return nil, err
+	}
+
+	if isInventoryMetric(metric) {
+		return e.inventoryTrend(ctx, rf, metric)
 	}
 
 	curRows, err := e.repo.ListDwsRows(ctx, dwsQueryForCurrent(rf))
@@ -196,7 +263,7 @@ func (e *Engine) Trend(ctx context.Context, f Filter, metric MetricKey) (*TrendO
 
 	var settleIdx *SettlementIndex
 	var curActiveThirdParty, cmpActiveThirdParty []string
-	if metric == MetricServiceFee {
+	if metric == MetricServiceFee || metric == MetricFreightCost {
 		if !hasSubChannelFilter(rf) {
 			minMonth, maxMonth := targetMonthBounds(rf.StartDate, rf.EndDate, rf.CompareStart, rf.CompareEnd)
 			settlements, err := e.repo.ListMonthlySettlements(ctx, minMonth, maxMonth, rf.Channels)
@@ -207,8 +274,48 @@ func (e *Engine) Trend(ctx context.Context, f Filter, metric MetricKey) (*TrendO
 			curActiveThirdParty = activeThirdPartyChannels(curRows, rf.StartDate, rf.EndDate, e.cfg)
 			cmpActiveThirdParty = activeThirdPartyChannels(cmpRows, rf.CompareStart, rf.CompareEnd, e.cfg)
 		}
-		curFeeSum := summarizeRowsWindow(curRows, rf.StartDate, rf.EndDate, rf.CurrentDates, curActiveThirdParty, e.cfg, settleIdx)
-		out.Estimated = curFeeSum.serviceFeeEstimated
+		if metric == MetricServiceFee {
+			curFeeSum := summarizeRowsWindow(curRows, rf.StartDate, rf.EndDate, rf.CurrentDates, curActiveThirdParty, e.cfg, settleIdx)
+			out.Estimated = curFeeSum.serviceFeeEstimated
+		}
+	}
+
+	if isEventMetric(metric) {
+		curEvByDate, err := e.repo.CountEventOrders(ctx, countQueryForCurrent(rf, e.cfg.timeBasis(), "date"))
+		if err != nil {
+			return nil, fmt.Errorf("count current daily event orders: %w", err)
+		}
+		cmpEvByDate, err := e.repo.CountEventOrders(ctx, countQueryForCompare(rf, e.cfg.timeBasis(), "date"))
+		if err != nil {
+			return nil, fmt.Errorf("count compare daily event orders: %w", err)
+		}
+		curChScope := rf.Channels
+		if len(curChScope) == 0 {
+			curChScope = activeChannelsInWindow(curRows, rf.StartDate, rf.EndDate)
+		}
+		cmpChScope := rf.Channels
+		if len(cmpChScope) == 0 {
+			cmpChScope = activeChannelsInWindow(cmpRows, rf.CompareStart, rf.CompareEnd)
+		}
+		allowActual := !hasSubChannelFilter(rf)
+		if metric == MetricRepurchaseRate && !hasAnyBuyerCount(curEvByDate) {
+			out.Reason = "no_buyer_identity"
+		}
+		if metric == MetricFreightCost {
+			var curTot EventOrderStats
+			for _, st := range curEvByDate {
+				curTot.ShippingPackages += st.ShippingPackages
+				curTot.XhsRefundOrders += st.XhsRefundOrders
+			}
+			fc := computeFreightCost(curTot, rf.CurrentDates, curChScope, e.cfg, settleIdx, allowActual)
+			out.Estimated = fc.estimated
+			if !fc.hasSample {
+				out.Reason = fc.reason
+			}
+		}
+		out.Current = e.buildEventDailyTrend(curRows, rf.CurrentDates, curEvByDate, metric, curChScope, settleIdx, allowActual)
+		out.Compare = e.buildEventDailyTrend(cmpRows, alignedCmpDates, cmpEvByDate, metric, cmpChScope, settleIdx, allowActual)
+		return out, nil
 	}
 
 	if metric == MetricGrossProfit {
@@ -269,6 +376,10 @@ func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) 
 	if !out.Supported {
 		out.Reason = "unsupported_dimension"
 		return out, nil
+	}
+
+	if isInventoryMetric(req.Metric) {
+		return e.inventoryBreakdown(ctx, rf, req, dim, view, topN)
 	}
 
 	curRows, err := e.repo.ListDwsRows(ctx, dwsQueryForCurrent(rf))
@@ -382,7 +493,7 @@ func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) 
 	}
 
 	var settleIdx *SettlementIndex
-	if req.Metric == MetricServiceFee && dim == DimChannel && !hasSubChannelFilter(rf) {
+	if (req.Metric == MetricServiceFee || req.Metric == MetricFreightCost) && dim == DimChannel && !hasSubChannelFilter(rf) {
 		minMonth, maxMonth := targetMonthBounds(rf.StartDate, rf.EndDate, rf.CompareStart, rf.CompareEnd)
 		settlements, err := e.repo.ListMonthlySettlements(ctx, minMonth, maxMonth, rf.Channels)
 		if err != nil {
@@ -403,18 +514,35 @@ func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) 
 		}
 	}
 
+	var curEvByDim, cmpEvByDim map[string]EventOrderStats
+	if isEventMetric(req.Metric) {
+		curEvByDim, err = e.repo.CountEventOrders(ctx, countQueryForCurrent(rf, e.cfg.timeBasis(), dim))
+		if err != nil {
+			return nil, fmt.Errorf("count current event orders by %s: %w", dim, err)
+		}
+		cmpEvByDim, err = e.repo.CountEventOrders(ctx, countQueryForCompare(rf, e.cfg.timeBasis(), dim))
+		if err != nil {
+			return nil, fmt.Errorf("count compare event orders by %s: %w", dim, err)
+		}
+		if req.Metric == MetricRepurchaseRate && !hasAnyBuyerCount(curEvByDim) {
+			out.Reason = "no_buyer_identity"
+			out.Items = []BreakdownItem{}
+			return out, nil
+		}
+	}
+
 	curWindowRows := filterRowsForMetricWindow(curRows, req.Metric, rf.StartDate, rf.EndDate)
 	cmpWindowRows := filterRowsForMetricWindow(cmpRows, req.Metric, rf.CompareStart, rf.CompareEnd)
 	curGroups := groupRowsByDim(curWindowRows, dim)
 	cmpGroups := groupRowsByDim(cmpWindowRows, dim)
 
-	dimNames := collectDimNames(curGroups, cmpGroups, curRefByDim, cmpRefByDim, targetIdx, dim, rf.Channels)
+	dimNames := collectDimNamesWithEvents(curGroups, cmpGroups, curRefByDim, cmpRefByDim, curEvByDim, cmpEvByDim, targetIdx, dim, rf.Channels)
 	rawItems := make([]BreakdownItem, 0, len(dimNames))
 
 	for _, name := range dimNames {
 		cRows := curGroups[name]
 		pRows := cmpGroups[name]
-		item := e.computeBreakdownItem(name, dim, req.Metric, cRows, pRows, curRefByDim[name], cmpRefByDim[name], targetIdx, settleIdx, rf)
+		item := e.computeBreakdownItem(name, dim, req.Metric, cRows, pRows, curRefByDim[name], cmpRefByDim[name], curEvByDim[name], cmpEvByDim[name], targetIdx, settleIdx, rf)
 		rawItems = append(rawItems, item)
 	}
 
@@ -443,6 +571,19 @@ func (e *Engine) Breakdown(ctx context.Context, f Filter, req BreakdownRequest) 
 					return nil, fmt.Errorf("count daily refund orders for %s=%s: %w", dim, name, err)
 				}
 				points = e.buildDailyTrendWithSettle(curGroups[name], rf.CurrentDates, dailyCnt, req.Metric, nil, nil)
+			case isEventMetric(req.Metric):
+				cq := countQueryForCurrent(rf, e.cfg.timeBasis(), "date")
+				applyDimValueToCountQuery(&cq, dim, name)
+				dailyEv, err := e.repo.CountEventOrders(ctx, cq)
+				if err != nil {
+					return nil, fmt.Errorf("count daily event orders for %s=%s: %w", dim, name, err)
+				}
+				chScope := rf.Channels
+				if dim == DimChannel {
+					chScope = []string{name}
+				}
+				allowActual := dim == DimChannel && !hasSubChannelFilter(rf)
+				points = e.buildEventDailyTrend(curGroups[name], rf.CurrentDates, dailyEv, req.Metric, chScope, settleIdx, allowActual)
 			default:
 				var chHint []string
 				if dim == DimChannel && settleIdx != nil && len(curGroups[name]) > 0 {
@@ -586,6 +727,10 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 		}, nil
 	}
 
+	if isInventoryMetric(req.Metric) {
+		return e.inventoryProducts(ctx, rf, req, page, pageSize)
+	}
+
 	curRows, err := e.repo.ListDwsRows(ctx, dwsQueryForCurrent(rf))
 	if err != nil {
 		return nil, fmt.Errorf("list current dws rows: %w", err)
@@ -619,8 +764,10 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 		repurchaseOrders int
 		unitsSold        int
 		revenue          decimal.Decimal
+		freightInc       decimal.Decimal
 		refundOrd        int
 		refundAmt        decimal.Decimal
+		freightRef       decimal.Decimal
 		gpSum            decimal.Decimal
 		gpComplete       bool
 		hasActivity      bool
@@ -661,8 +808,10 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 				p.repurchaseOrders += r.RepurchaseOrders
 				p.unitsSold += r.UnitsSold
 				p.revenue = p.revenue.Add(r.Revenue)
+				p.freightInc = p.freightInc.Add(r.FreightIncome)
 				p.refundOrd += r.RefundOrders
 				p.refundAmt = p.refundAmt.Add(r.RefundAmount)
+				p.freightRef = p.freightRef.Add(r.FreightRefund)
 			}
 			active := !r.Revenue.IsZero() || !r.RefundAmount.IsZero() || r.UnitsSold > 0 || r.RefundUnits > 0
 			if active && inProfit {
@@ -708,6 +857,16 @@ func (e *Engine) Products(ctx context.Context, f Filter, req ProductsRequest) (*
 				return nil, false
 			}
 			return DecPtr(decimal.NewFromInt(int64(p.repurchaseOrders)).Div(decimal.NewFromInt(int64(p.paidOrders))).Round(4)), true
+		case MetricFreightIncome:
+			return DecPtr(p.freightInc.Round(2)), true
+		case MetricFreightRefund:
+			return DecPtr(p.freightRef.Round(2)), true
+		case MetricTotalNetRevenue:
+			return DecPtr(p.revenue.Sub(p.refundAmt).Add(p.freightInc).Sub(p.freightRef).Round(2)), true
+		case MetricPaidOrders:
+			return DecPtr(decimal.NewFromInt(int64(p.paidOrders))), true
+		case MetricUnitsSold:
+			return DecPtr(decimal.NewFromInt(int64(p.unitsSold))), true
 		default:
 			return nil, false
 		}
@@ -1225,8 +1384,11 @@ func (e *Engine) Filters(ctx context.Context, allowedChannels []string) (*Filter
 
 type rowSummary struct {
 	revenue             decimal.Decimal
+	freightIncome       decimal.Decimal
 	refundAmount        decimal.Decimal
+	freightRefund       decimal.Decimal
 	netRevenue          decimal.Decimal
+	totalNetRevenue     decimal.Decimal
 	serviceFee          decimal.Decimal
 	serviceFeeEstimated bool
 	paidOrders          int
@@ -1329,7 +1491,9 @@ func summarizeRowsWindow(
 
 		if inBiz {
 			s.revenue = s.revenue.Add(r.Revenue)
+			s.freightIncome = s.freightIncome.Add(r.FreightIncome)
 			s.refundAmount = s.refundAmount.Add(r.RefundAmount)
+			s.freightRefund = s.freightRefund.Add(r.FreightRefund)
 			s.paidOrders += r.PaidOrders
 			s.refundOrders += r.RefundOrders
 			s.unitsSold += r.UnitsSold
@@ -1361,8 +1525,11 @@ func summarizeRowsWindow(
 		}
 	}
 	s.revenue = s.revenue.Round(2)
+	s.freightIncome = s.freightIncome.Round(2)
 	s.refundAmount = s.refundAmount.Round(2)
+	s.freightRefund = s.freightRefund.Round(2)
 	s.netRevenue = s.revenue.Sub(s.refundAmount).Round(2)
+	s.totalNetRevenue = s.netRevenue.Add(s.freightIncome).Sub(s.freightRefund).Round(2)
 
 	for _, ch := range activeThirdPartyChannels {
 		if cfg.FeeRateForChannel(ch).IsPositive() {
@@ -1468,6 +1635,9 @@ func (e *Engine) buildSummaryCard(
 	cur, cmp rowSummary,
 	curRefOrders, cmpRefOrders int,
 	curDraw, cmpDraw DrawOrderCount,
+	curEv, cmpEv EventOrderStats,
+	curInv, cmpInv inventoryAgg,
+	curFC, cmpFC freightCostResult,
 	curTarget, cmpTarget decimal.Decimal,
 	targetRateHint *decimal.Decimal,
 ) MetricCard {
@@ -1549,6 +1719,93 @@ func (e *Engine) buildSummaryCard(
 		}
 		if cmpDraw.PaidOrders > 0 {
 			cmpVal, cmpOK = DecPtr(decimal.NewFromInt(int64(cmpDraw.RepurchaseOrders)).Div(decimal.NewFromInt(int64(cmpDraw.PaidOrders))).Round(4)), true
+		}
+	case MetricFreightIncome:
+		curVal, curOK = DecPtr(cur.freightIncome), true
+		cmpVal, cmpOK = DecPtr(cmp.freightIncome), true
+	case MetricFreightRefund:
+		curVal, curOK = DecPtr(cur.freightRefund), true
+		cmpVal, cmpOK = DecPtr(cmp.freightRefund), true
+	case MetricFreightCost:
+		card.Estimated = curFC.estimated
+		if curFC.hasSample {
+			curVal, curOK = DecPtr(curFC.value), true
+		} else {
+			card.Reason = curFC.reason
+		}
+		if cmpFC.hasSample {
+			cmpVal, cmpOK = DecPtr(cmpFC.value), true
+		}
+	case MetricTotalNetRevenue:
+		curVal, curOK = DecPtr(cur.totalNetRevenue), true
+		cmpVal, cmpOK = DecPtr(cmp.totalNetRevenue), true
+	case MetricPaidOrders:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.PaidOrders))), true
+		cmpVal, cmpOK = DecPtr(decimal.NewFromInt(int64(cmpEv.PaidOrders))), true
+	case MetricTotalOrders:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.TotalOrders))), true
+		cmpVal, cmpOK = DecPtr(decimal.NewFromInt(int64(cmpEv.TotalOrders))), true
+	case MetricUnitsSold:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(cur.unitsSold))), true
+		cmpVal, cmpOK = DecPtr(decimal.NewFromInt(int64(cmp.unitsSold))), true
+	case MetricAttachRate:
+		if curEv.PaidOrders > 0 {
+			netUnits := cur.unitsSold - cur.refundUnits
+			curVal, curOK = DecPtr(decimal.NewFromInt(int64(netUnits)).Div(decimal.NewFromInt(int64(curEv.PaidOrders))).Round(2)), true
+		} else {
+			card.Reason = "zero_denominator"
+		}
+		if cmpEv.PaidOrders > 0 {
+			cmpNetUnits := cmp.unitsSold - cmp.refundUnits
+			cmpVal, cmpOK = DecPtr(decimal.NewFromInt(int64(cmpNetUnits)).Div(decimal.NewFromInt(int64(cmpEv.PaidOrders))).Round(2)), true
+		}
+	case MetricAvgOrderValue:
+		if curEv.PaidOrders > 0 {
+			curVal, curOK = DecPtr(cur.revenue.Div(decimal.NewFromInt(int64(curEv.PaidOrders))).Round(2)), true
+		} else {
+			card.Reason = "zero_denominator"
+		}
+		if cmpEv.PaidOrders > 0 {
+			cmpVal, cmpOK = DecPtr(cmp.revenue.Div(decimal.NewFromInt(int64(cmpEv.PaidOrders))).Round(2)), true
+		}
+	case MetricRepurchaseRate:
+		if curEv.BuyerPaidOrders > 0 {
+			curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.BuyerRepurchaseOrders)).Div(decimal.NewFromInt(int64(curEv.BuyerPaidOrders))).Round(4)), true
+		} else {
+			card.Reason = "no_buyer_identity"
+		}
+		if cmpEv.BuyerPaidOrders > 0 {
+			cmpVal, cmpOK = DecPtr(decimal.NewFromInt(int64(cmpEv.BuyerRepurchaseOrders)).Div(decimal.NewFromInt(int64(cmpEv.BuyerPaidOrders))).Round(4)), true
+		}
+	case MetricShippedOrders:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.ShippedOrders))), true
+		cmpVal, cmpOK = DecPtr(decimal.NewFromInt(int64(cmpEv.ShippedOrders))), true
+	case MetricShippingPackages:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.ShippingPackages))), true
+		cmpVal, cmpOK = DecPtr(decimal.NewFromInt(int64(cmpEv.ShippingPackages))), true
+	case MetricConfirmedOrders:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.ConfirmedOrders))), true
+		cmpVal, cmpOK = DecPtr(decimal.NewFromInt(int64(cmpEv.ConfirmedOrders))), true
+	case MetricInventory:
+		if curInv.hasSnapshot {
+			curVal, curOK = DecPtr(decimal.NewFromInt(int64(curInv.totalQty))), true
+		} else {
+			card.Reason = "no_inventory_snapshot"
+		}
+		if cmpInv.hasSnapshot {
+			cmpVal, cmpOK = DecPtr(decimal.NewFromInt(int64(cmpInv.totalQty))), true
+		}
+	case MetricInventoryAmount:
+		if !curInv.hasSnapshot {
+			card.Reason = "no_inventory_snapshot"
+		} else if curInv.costComplete {
+			curVal, curOK = DecPtr(curInv.totalAmount), true
+		} else {
+			card.PendingDefinition = true
+			card.Reason = "missing_unit_cost"
+		}
+		if cmpInv.hasSnapshot && cmpInv.costComplete {
+			cmpVal, cmpOK = DecPtr(cmpInv.totalAmount), true
 		}
 	}
 
@@ -1685,10 +1942,128 @@ func (e *Engine) buildDailyTrendWithSettle(
 			if sum.gpComplete {
 				pt.Value, pt.HasSample = DecPtr(sum.gpSum), true
 			}
+		case MetricFreightIncome:
+			pt.Value, pt.HasSample = DecPtr(sum.freightIncome), true
+		case MetricFreightRefund:
+			pt.Value, pt.HasSample = DecPtr(sum.freightRefund), true
+		case MetricTotalNetRevenue:
+			pt.Value, pt.HasSample = DecPtr(sum.totalNetRevenue), true
+		case MetricUnitsSold:
+			pt.Value, pt.HasSample = DecPtr(decimal.NewFromInt(int64(sum.unitsSold))), true
 		}
 		points = append(points, pt)
 	}
 	return points
+}
+
+func activeChannelsInWindow(rows []DwsRow, startDate, endDate string) []string {
+	chSet := make(map[string]struct{})
+	for _, r := range rows {
+		if r.BizDate >= startDate && r.BizDate <= endDate && r.Channel != "" {
+			chSet[r.Channel] = struct{}{}
+		}
+	}
+	out := make([]string, 0, len(chSet))
+	for ch := range chSet {
+		out = append(out, ch)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func hasAnyBuyerCount(m map[string]EventOrderStats) bool {
+	for _, st := range m {
+		if st.BuyerPaidOrders > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) buildEventDailyTrend(
+	rows []DwsRow,
+	dates []string,
+	evByDate map[string]EventOrderStats,
+	metric MetricKey,
+	channels []string,
+	settleIdx *SettlementIndex,
+	allowActual bool,
+) []TrendPoint {
+	byDate := make(map[string][]DwsRow, len(dates))
+	for _, r := range rows {
+		byDate[r.BizDate] = append(byDate[r.BizDate], r)
+	}
+	points := make([]TrendPoint, 0, len(dates))
+	for i, d := range dates {
+		ev := evByDate[d]
+		sum := summarizeRowsWindow(byDate[d], d, d, []string{d}, nil, e.cfg, nil)
+		pt := TrendPoint{DayIndex: i + 1, Date: d}
+		switch metric {
+		case MetricTotalOrders:
+			pt.Value, pt.HasSample = DecPtr(decimal.NewFromInt(int64(ev.TotalOrders))), true
+		case MetricPaidOrders:
+			pt.Value, pt.HasSample = DecPtr(decimal.NewFromInt(int64(ev.PaidOrders))), true
+		case MetricShippedOrders:
+			pt.Value, pt.HasSample = DecPtr(decimal.NewFromInt(int64(ev.ShippedOrders))), true
+		case MetricShippingPackages:
+			pt.Value, pt.HasSample = DecPtr(decimal.NewFromInt(int64(ev.ShippingPackages))), true
+		case MetricConfirmedOrders:
+			pt.Value, pt.HasSample = DecPtr(decimal.NewFromInt(int64(ev.ConfirmedOrders))), true
+		case MetricAttachRate:
+			if ev.PaidOrders > 0 {
+				pt.Value = DecPtr(decimal.NewFromInt(int64(sum.unitsSold - sum.refundUnits)).Div(decimal.NewFromInt(int64(ev.PaidOrders))).Round(2))
+				pt.HasSample = true
+			}
+		case MetricAvgOrderValue:
+			if ev.PaidOrders > 0 {
+				pt.Value = DecPtr(sum.revenue.Div(decimal.NewFromInt(int64(ev.PaidOrders))).Round(2))
+				pt.HasSample = true
+			}
+		case MetricRepurchaseRate:
+			if ev.BuyerPaidOrders > 0 {
+				pt.Value = DecPtr(decimal.NewFromInt(int64(ev.BuyerRepurchaseOrders)).Div(decimal.NewFromInt(int64(ev.BuyerPaidOrders))).Round(4))
+				pt.HasSample = true
+			}
+		case MetricFreightCost:
+			fc := computeFreightCost(ev, []string{d}, channels, e.cfg, settleIdx, allowActual)
+			if fc.hasSample {
+				pt.Value, pt.HasSample = DecPtr(fc.value), true
+			}
+		}
+		points = append(points, pt)
+	}
+	return points
+}
+
+func collectDimNamesWithEvents(
+	curGroups, cmpGroups map[string][]DwsRow,
+	curRefByDim, cmpRefByDim map[string]int,
+	curEvByDim, cmpEvByDim map[string]EventOrderStats,
+	targetIdx *TargetIndex,
+	dim string,
+	filterChannels []string,
+) []string {
+	base := collectDimNames(curGroups, cmpGroups, curRefByDim, cmpRefByDim, targetIdx, dim, filterChannels)
+	set := make(map[string]struct{}, len(base)+len(curEvByDim)+len(cmpEvByDim))
+	for _, s := range base {
+		set[s] = struct{}{}
+	}
+	for k := range curEvByDim {
+		if k != "" {
+			set[k] = struct{}{}
+		}
+	}
+	for k := range cmpEvByDim {
+		if k != "" {
+			set[k] = struct{}{}
+		}
+	}
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func emptyTrendPoints(dates []string) []TrendPoint {
@@ -1727,6 +2102,7 @@ func (e *Engine) computeBreakdownItem(
 	metric MetricKey,
 	cRows, pRows []DwsRow,
 	curRefOrd, cmpRefOrd int,
+	curEv, cmpEv EventOrderStats,
 	targetIdx *TargetIndex,
 	settleIdx *SettlementIndex,
 	rf *ResolvedFilter,
@@ -1799,6 +2175,76 @@ func (e *Engine) computeBreakdownItem(
 		if cmpTg.IsPositive() {
 			prevVal, prevOK = DecPtr(cmpTg.Sub(ps.netRevenue).Round(2)), true
 		}
+	case MetricFreightIncome:
+		curVal, curOK = DecPtr(cs.freightIncome), true
+		prevVal, prevOK = DecPtr(ps.freightIncome), true
+	case MetricFreightRefund:
+		curVal, curOK = DecPtr(cs.freightRefund), true
+		prevVal, prevOK = DecPtr(ps.freightRefund), true
+	case MetricTotalNetRevenue:
+		curVal, curOK = DecPtr(cs.totalNetRevenue), true
+		prevVal, prevOK = DecPtr(ps.totalNetRevenue), true
+	case MetricFreightCost:
+		chScope := rf.Channels
+		if dim == DimChannel {
+			chScope = []string{name}
+		}
+		allowActual := dim == DimChannel && !hasSubChannelFilter(rf)
+		cfc := computeFreightCost(curEv, rf.CurrentDates, chScope, e.cfg, settleIdx, allowActual)
+		pfc := computeFreightCost(cmpEv, rf.CompareDates, chScope, e.cfg, settleIdx, allowActual)
+		if cfc.hasSample {
+			curVal, curOK = DecPtr(cfc.value), true
+		}
+		if pfc.hasSample {
+			prevVal, prevOK = DecPtr(pfc.value), true
+		}
+	case MetricPaidOrders:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.PaidOrders))), true
+		prevVal, prevOK = DecPtr(decimal.NewFromInt(int64(cmpEv.PaidOrders))), true
+		item.SampleSize = curEv.PaidOrders
+	case MetricTotalOrders:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.TotalOrders))), true
+		prevVal, prevOK = DecPtr(decimal.NewFromInt(int64(cmpEv.TotalOrders))), true
+		item.SampleSize = curEv.TotalOrders
+	case MetricUnitsSold:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(cs.unitsSold))), true
+		prevVal, prevOK = DecPtr(decimal.NewFromInt(int64(ps.unitsSold))), true
+	case MetricAttachRate:
+		item.SampleSize = curEv.PaidOrders
+		if curEv.PaidOrders > 0 {
+			curVal, curOK = DecPtr(decimal.NewFromInt(int64(cs.unitsSold-cs.refundUnits)).Div(decimal.NewFromInt(int64(curEv.PaidOrders))).Round(2)), true
+		}
+		if cmpEv.PaidOrders > 0 {
+			prevVal, prevOK = DecPtr(decimal.NewFromInt(int64(ps.unitsSold-ps.refundUnits)).Div(decimal.NewFromInt(int64(cmpEv.PaidOrders))).Round(2)), true
+		}
+	case MetricAvgOrderValue:
+		item.SampleSize = curEv.PaidOrders
+		if curEv.PaidOrders > 0 {
+			curVal, curOK = DecPtr(cs.revenue.Div(decimal.NewFromInt(int64(curEv.PaidOrders))).Round(2)), true
+		}
+		if cmpEv.PaidOrders > 0 {
+			prevVal, prevOK = DecPtr(ps.revenue.Div(decimal.NewFromInt(int64(cmpEv.PaidOrders))).Round(2)), true
+		}
+	case MetricRepurchaseRate:
+		item.SampleSize = curEv.BuyerPaidOrders
+		if curEv.BuyerPaidOrders > 0 {
+			curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.BuyerRepurchaseOrders)).Div(decimal.NewFromInt(int64(curEv.BuyerPaidOrders))).Round(4)), true
+		}
+		if cmpEv.BuyerPaidOrders > 0 {
+			prevVal, prevOK = DecPtr(decimal.NewFromInt(int64(cmpEv.BuyerRepurchaseOrders)).Div(decimal.NewFromInt(int64(cmpEv.BuyerPaidOrders))).Round(4)), true
+		}
+	case MetricShippedOrders:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.ShippedOrders))), true
+		prevVal, prevOK = DecPtr(decimal.NewFromInt(int64(cmpEv.ShippedOrders))), true
+		item.SampleSize = curEv.ShippedOrders
+	case MetricShippingPackages:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.ShippingPackages))), true
+		prevVal, prevOK = DecPtr(decimal.NewFromInt(int64(cmpEv.ShippingPackages))), true
+		item.SampleSize = curEv.ShippingPackages
+	case MetricConfirmedOrders:
+		curVal, curOK = DecPtr(decimal.NewFromInt(int64(curEv.ConfirmedOrders))), true
+		prevVal, prevOK = DecPtr(decimal.NewFromInt(int64(cmpEv.ConfirmedOrders))), true
+		item.SampleSize = curEv.ConfirmedOrders
 	}
 
 	item.Value = curVal

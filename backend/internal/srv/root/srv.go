@@ -122,6 +122,8 @@ func Setup(api fiber.Router) {
 	revCfg := api.Group("/revenue-cfg", mw, asm)
 	revCfg.Get("/sku-mappings", rp("revenue_cfg.view"), ListSkuMappings)
 	revCfg.Get("/sku-mappings/unmapped", rp("revenue_cfg.view"), ListUnmappedSkus)
+	revCfg.Get("/sku-mappings/export", rp("revenue_cfg.view"), ExportSkuMappingsCSV)
+	revCfg.Post("/sku-mappings/import", rp("revenue_cfg.manage"), ImportSkuMappingsTable)
 	revCfg.Post("/sku-mappings", rp("revenue_cfg.manage"), UpsertSkuMapping)
 	revCfg.Put("/sku-mappings", rp("revenue_cfg.manage"), BatchUpsertSkuMappings)
 	revCfg.Put("/sku-mappings/:id", rp("revenue_cfg.manage"), UpdateSkuMapping)
@@ -134,6 +136,8 @@ func Setup(api fiber.Router) {
 	revCfg.Delete("/refund-reasons/:id", rp("revenue_cfg.manage"), DeleteRefundReason)
 
 	revCfg.Get("/monthly-targets", rp("revenue_cfg.view"), ListMonthlyTargets)
+	revCfg.Get("/monthly-targets/export", rp("revenue_cfg.view"), ExportMonthlyTargetsCSV)
+	revCfg.Post("/monthly-targets/import", rp("revenue_cfg.manage"), ImportMonthlyTargetsTable)
 	revCfg.Post("/monthly-targets", rp("revenue_cfg.manage"), UpsertMonthlyTarget)
 	revCfg.Put("/monthly-targets", rp("revenue_cfg.manage"), BatchUpsertMonthlyTargets)
 	revCfg.Put("/monthly-targets/:id", rp("revenue_cfg.manage"), UpdateMonthlyTarget)
@@ -141,6 +145,9 @@ func Setup(api fiber.Router) {
 
 	revCfg.Get("/settlements", rp("revenue_cfg.view"), ListMonthlySettlements)
 	revCfg.Put("/settlements", rp("revenue_cfg.manage"), UpsertMonthlySettlement)
+	revCfg.Get("/freight-rates", rp("revenue_cfg.view"), GetFreightRates)
+	revCfg.Put("/freight-rates", rp("revenue_cfg.manage"), UpdateFreightRates)
+	revCfg.Get("/inventory-snapshots", rp("revenue_cfg.view"), ListInventorySnapshots)
 	revCfg.Get("/cps-details", rp("revenue_cfg.view"), ListOrderCpsDetails)
 
 	openClients := api.Group("/open-clients", mw, asm)

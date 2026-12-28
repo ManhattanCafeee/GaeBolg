@@ -93,6 +93,7 @@ func (r *GormRepository) UpsertOrderWithItems(ctx context.Context, order *ingest
 			LogisticsMode:            order.LogisticsMode,
 			PlanInfoName:             order.PlanInfoName,
 			IsUnpack:                 order.IsUnpack,
+			PackageCount:             order.PackageCount,
 			ReceiverCountry:          order.ReceiverCountry,
 			ReceiverProvince:         order.ReceiverProvince,
 			ReceiverCity:             order.ReceiverCity,
@@ -107,6 +108,7 @@ func (r *GormRepository) UpsertOrderWithItems(ctx context.Context, order *ingest
 			Stage:                    order.Stage,
 			BuyerKey:                 order.BuyerKey,
 			IsRepurchase:             order.IsRepurchase,
+			IsBuyerRepurchase:        order.IsBuyerRepurchase,
 			DrawKind:                 order.DrawKind,
 			DrawBatchID:              order.DrawBatchID,
 			BatchCompletedAt:         order.BatchCompletedAt,
@@ -145,6 +147,7 @@ func (r *GormRepository) UpsertOrderWithItems(ctx context.Context, order *ingest
 				"logistics_mode",
 				"plan_info_name",
 				"is_unpack",
+				"package_count",
 				"receiver_country",
 				"receiver_province",
 				"receiver_city",
@@ -159,6 +162,7 @@ func (r *GormRepository) UpsertOrderWithItems(ctx context.Context, order *ingest
 				"stage",
 				"buyer_key",
 				"is_repurchase",
+				"is_buyer_repurchase",
 				"draw_kind",
 				"draw_batch_id",
 				"batch_completed_at",
@@ -465,8 +469,8 @@ func (r *GormRepository) RecomputeBuyerDrawRepurchase(ctx context.Context, chann
 	err = r.tx.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var rows []db.FactOrder
 		if err := tx.
-			Select("id, ext_order_id, order_time, pay_time, is_paid, is_repurchase, raw_json").
-			Where("channel = ? AND buyer_key = ? AND module IN ?", channel, buyerKey, ingest.DrawModuleList).
+			Select("id, ext_order_id, module, order_time, pay_time, is_paid, is_repurchase, is_buyer_repurchase, raw_json").
+			Where("channel = ? AND buyer_key = ?", channel, buyerKey).
 			Find(&rows).Error; err != nil {
 			return err
 		}
@@ -490,21 +494,28 @@ func (r *GormRepository) RecomputeBuyerDrawRepurchase(ctx context.Context, chann
 		})
 
 		dateSet := make(map[string]struct{})
-		seenPriorPaid := false
+		seenPriorAnyPaid := false
+		seenPriorDrawPaid := false
 		for _, row := range rows {
-			var desired bool
+			isDraw := ingest.IsDrawModule(row.Module)
+			var desiredDraw, desiredAll bool
 			if row.IsPaid {
-				if explicitVal, ok := ingest.ExplicitRawRepurchase(json.RawMessage(row.RawJSON)); ok {
-					desired = explicitVal
-				} else {
-					desired = seenPriorPaid
+				desiredAll = seenPriorAnyPaid
+				seenPriorAnyPaid = true
+				if isDraw {
+					if explicitVal, ok := ingest.ExplicitRawRepurchase(json.RawMessage(row.RawJSON)); ok {
+						desiredDraw = explicitVal
+					} else {
+						desiredDraw = seenPriorDrawPaid
+					}
+					seenPriorDrawPaid = true
 				}
-				seenPriorPaid = true
-			} else {
-				desired = false
 			}
-			if row.IsRepurchase != desired {
-				if err := tx.Model(&db.FactOrder{}).Where("id = ?", row.ID).Update("is_repurchase", desired).Error; err != nil {
+			if row.IsRepurchase != desiredDraw || row.IsBuyerRepurchase != desiredAll {
+				if err := tx.Model(&db.FactOrder{}).Where("id = ?", row.ID).Updates(map[string]any{
+					"is_repurchase":       desiredDraw,
+					"is_buyer_repurchase": desiredAll,
+				}).Error; err != nil {
 					return err
 				}
 				if !row.OrderTime.IsZero() && !ingest.IsSentinelTime(row.OrderTime) {

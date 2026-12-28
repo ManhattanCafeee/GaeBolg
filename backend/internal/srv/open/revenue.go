@@ -50,6 +50,7 @@ func (h *revenueHandler) parseFilter(c fiber.Ctx) (revenue.Filter, error) {
 		Modules:      parseCSVParam(c.Query("modules")),
 		IPs:          parseCSVParam(c.Query("ips")),
 		Categories:   parseCSVParam(c.Query("categories")),
+		Groups:       parseCSVParam(c.Query("groups")),
 		CleanMode:    parseBoolQuery(c.Query("clean_mode")),
 	}, nil
 }
@@ -73,8 +74,8 @@ func mapRevenueError(err error) error {
 	}
 }
 
-// @Summary		Revenue Summary (10 Metrics)
-// @Description	Returns all 10 revenue & after-sales metric cards with period comparison and definitions.
+// @Summary		Revenue & Operations Summary (25 V9.6 Metrics across 4 Groups)
+// @Description	Returns V9.6 metric cards across amount, freight, trade, and fulfill groups (all 25 by default, filterable via groups) with period comparison and definitions.
 // @Tags			open-revenue
 // @ID				OpenRevenue__summary
 // @Produce		json
@@ -88,6 +89,7 @@ func mapRevenueError(err error) error {
 // @Param			modules			query	string	false	"Comma-separated business module list"
 // @Param			ips				query	string	false	"Comma-separated IP list"
 // @Param			categories		query	string	false	"Comma-separated category list"
+// @Param			groups			query	string	false	"Comma-separated metric groups (amount|freight|trade|fulfill|all; defaults to all)"
 // @Param			clean_mode		query	bool	false	"V9.6 clean mode: exclude presale lines and open official-draw batches"
 // @Success		200	{object}	revenue.SummaryOut
 // @Failure		400	{object}	fext.Fail
@@ -115,7 +117,7 @@ func (h *revenueHandler) Summary(c fiber.Ctx) error {
 // @ID				OpenRevenue__trend
 // @Produce		json
 // @Security		OpenAppKey || OpenTimestamp || OpenNonce || OpenSignature
-// @Param			metric			query	string	true	"Metric key (netRevenue|revenue|targetRate|refundAmount|netRefundRate|refundOrders|serviceFee|grossProfit|drawRepurchaseRate|gapAttr)"
+// @Param			metric			query	string	true	"Metric key (any of the 25 V9.6 metrics across amount/freight/trade/fulfill)"
 // @Param			start_date		query	string	true	"Current period start date (YYYY-MM-DD)"
 // @Param			end_date		query	string	true	"Current period end date (YYYY-MM-DD)"
 // @Param			compare_start	query	string	false	"Compare period start date (YYYY-MM-DD)"

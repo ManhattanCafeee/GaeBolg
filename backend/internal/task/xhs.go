@@ -2,6 +2,7 @@ package task
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -149,6 +150,29 @@ func RevenueEngineConfig() (revenue.EngineConfig, error) {
 			return cfg, fmt.Errorf("invalid xhs.service_fee_rate %q (must be a decimal between 0 and 1)", conf.App.XHSServiceFeeRate)
 		}
 		cfg.ServiceFeeRates[revenue.ChannelXHS] = r
+	}
+
+	// Best-effort load configurable freight-cost estimation rates from system_configs.
+	if db.Tx != nil {
+		var sysCfg db.SystemConfig
+		if err := db.Tx.Where("config_key = ?", "revenue.freight_cost_rates").First(&sysCfg).Error; err == nil && strings.TrimSpace(sysCfg.Value) != "" {
+			var items []struct {
+				Channel           string          `json:"channel"`
+				ForwardPerPackage decimal.Decimal `json:"forward_per_package"`
+				ReversePerRefund  decimal.Decimal `json:"reverse_per_refund"`
+			}
+			if uerr := json.Unmarshal([]byte(sysCfg.Value), &items); uerr == nil && len(items) > 0 {
+				cfg.FreightCostRates = make(map[string]revenue.FreightCostRate, len(items))
+				for _, it := range items {
+					if ch := strings.TrimSpace(it.Channel); ch != "" {
+						cfg.FreightCostRates[ch] = revenue.FreightCostRate{
+							ForwardPerPackage: it.ForwardPerPackage,
+							ReversePerRefund:  it.ReversePerRefund,
+						}
+					}
+				}
+			}
+		}
 	}
 	return cfg, nil
 }

@@ -183,6 +183,7 @@ func (f *fakeEnrichClient) GetCpsUserSettleDetail(_ context.Context, _, _ string
 
 type fakeEnrichRepo struct {
 	catalogs    []*CatalogSkuRecord
+	inventories []*InventorySnapshotRecord
 	settlements []*SettlementRecord
 	cps         []*CpsDetailRecord
 	candidates  []string
@@ -191,6 +192,10 @@ type fakeEnrichRepo struct {
 
 func (r *fakeEnrichRepo) UpsertCatalogSkuMapping(_ context.Context, rec *CatalogSkuRecord) error {
 	r.catalogs = append(r.catalogs, rec)
+	return nil
+}
+func (r *fakeEnrichRepo) UpsertInventorySnapshot(_ context.Context, rec *InventorySnapshotRecord) error {
+	r.inventories = append(r.inventories, rec)
 	return nil
 }
 func (r *fakeEnrichRepo) UpsertMonthlySettlement(_ context.Context, rec *SettlementRecord) error {
@@ -223,6 +228,7 @@ func TestPhaseCEnrichmentJobs(t *testing.T) {
 					SkuCode:       "SC-99",
 					ErpCode:       "ERP-99",
 					OriginalPrice: json.Number("12900"),
+					Stock:         42,
 					IsGift:        false,
 				}},
 			}},
@@ -253,6 +259,14 @@ func TestPhaseCEnrichmentJobs(t *testing.T) {
 	catRep, err := SyncXHSProductCatalog(context.Background(), client, "tok", "sel-1", repo, now)
 	if err != nil || catRep.SkusEnriched != 1 || len(repo.catalogs) != 1 || repo.catalogs[0].XhsCategoryName != "盲盒" || repo.catalogs[0].IsPresale == nil || !*repo.catalogs[0].IsPresale {
 		t.Fatalf("unexpected catalog sync result: err=%v rep=%+v catalogs=%+v", err, catRep, repo.catalogs)
+	}
+	if len(repo.inventories) != 1 || repo.inventories[0].SnapshotDate != "2026-12-20" || repo.inventories[0].StockQty != 42 {
+		t.Fatalf("expected catalog sync to record inventory snapshot stock=42 on 2026-12-20, got %+v", repo.inventories)
+	}
+
+	invRep, err := SyncXHSInventorySnapshot(context.Background(), client, "tok", "sel-1", repo, now)
+	if err != nil || invRep.SnapshotsWritten != 1 || invRep.SnapshotDate != "2026-12-20" {
+		t.Fatalf("unexpected inventory snapshot sync result: err=%v rep=%+v", err, invRep)
 	}
 
 	settleRec, err := SyncXHSSettlementMonth(context.Background(), client, "tok", "sel-1", "2026-11", repo, now)
@@ -484,5 +498,23 @@ func TestLiveXHSPayloadCalibration(t *testing.T) {
 	})
 	if ambigRef.Items[0].ExtItemID != "" {
 		t.Fatalf("expected empty ExtItemID when parent order has empty-ID sibling, got %q", ambigRef.Items[0].ExtItemID)
+	}
+
+	// 5. PackageCount derivation: unshipped=0, shipped empty split=1, shipped split=N.
+	shipMs := time.Date(2026, 12, 6, 12, 0, 0, 0, shanghai).UnixMilli()
+	unshipped := NormalizeXHSOrder("sel-1", &xhs.GetOrderDetailResp{OrderID: "P-0", OrderStatus: 4, CreatedTime: shipMs}, nil, NormalizerConfig{})
+	if unshipped.Order.PackageCount != 0 {
+		t.Fatalf("expected unshipped PackageCount=0, got %d", unshipped.Order.PackageCount)
+	}
+	singleShip := NormalizeXHSOrder("sel-1", &xhs.GetOrderDetailResp{OrderID: "P-1", OrderStatus: 6, CreatedTime: shipMs, DeliveryTime: shipMs}, nil, NormalizerConfig{})
+	if singleShip.Order.PackageCount != 1 {
+		t.Fatalf("expected shipped single-package PackageCount=1, got %d", singleShip.Order.PackageCount)
+	}
+	splitShip := NormalizeXHSOrder("sel-1", &xhs.GetOrderDetailResp{
+		OrderID: "P-2", OrderStatus: 6, CreatedTime: shipMs, DeliveryTime: shipMs,
+		SimpleDeliveryPackageList: []xhs.SimpleDeliveryPackage{{ExpressTrackingNo: "SF1"}, {ExpressTrackingNo: "SF2"}},
+	}, nil, NormalizerConfig{})
+	if splitShip.Order.PackageCount != 2 {
+		t.Fatalf("expected split-package PackageCount=2, got %d", splitShip.Order.PackageCount)
 	}
 }

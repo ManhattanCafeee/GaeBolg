@@ -509,6 +509,11 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 		module = ModuleXHSPresale
 	}
 
+	packageCount := len(detail.SimpleDeliveryPackageList)
+	if packageCount == 0 && (deliveryTime != nil || expressNo != "") {
+		packageCount = 1
+	}
+
 	return &RawOrderDetail{
 		Order: NormalizedOrder{
 			Channel:                  ChannelXHS,
@@ -542,6 +547,7 @@ func NormalizeXHSOrder(sellerID string, detail *xhs.GetOrderDetailResp, raw json
 			LogisticsMode:            strings.TrimSpace(detail.Logistics),
 			PlanInfoName:             strings.TrimSpace(detail.PlanInfoName),
 			IsUnpack:                 detail.Unpack || len(detail.SimpleDeliveryPackageList) > 1,
+			PackageCount:             packageCount,
 			ReceiverCountry:          strings.TrimSpace(detail.ReceiverCountryName),
 			ReceiverProvince:         strings.TrimSpace(detail.ReceiverProvinceName),
 			ReceiverCity:             strings.TrimSpace(detail.ReceiverCityName),
